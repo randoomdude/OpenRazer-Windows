@@ -152,6 +152,8 @@ namespace NagaDesk
         private string previousState;
         private string previousUsb;
         private UsbInventory usb;
+        private UsbInventory reconnectBefore;
+        private UsbInventory reconnectUnplugged;
         private string lastError;
         private RawMouse input;
         private int inputEvents;
@@ -290,6 +292,11 @@ namespace NagaDesk
             Button("ProbeV2").Click += async delegate { await RunDevice("v2", null, null, false); };
             Button("ReadPower").Click += async delegate { await RunDevice("power", null, null, false); };
             Button("InspectUsb").Click += async delegate { await RunDevice("usb", null, null, false); };
+            Button("ReconnectButton").Click += async delegate { await AdvanceReconnectTest(); };
+            Button("CancelReconnect").Click += delegate
+            {
+                CompleteReconnectTest("Reconnect test canceled.");
+            };
             Button("InputButton").Click += delegate { ToggleInput(); };
             Button("KeyPad").Click += delegate
             {
@@ -348,6 +355,14 @@ namespace NagaDesk
         private bool LiveTarget { get { return Combo("WriteTarget").SelectedIndex == 1; } }
         private string SelectedConnection { get { return Tag("ConnectionChoice"); } }
 
+        private List<string> BackendArguments(string action, string connection)
+        {
+            var arguments = new List<string> { "-B", Path.Combine(root, "naga_gui_backend.py"), action };
+            if (!String.IsNullOrEmpty(connection))
+                arguments.AddRange(new[] { "--connection", connection });
+            return arguments;
+        }
+
         private async Task RunDevice(string action, int? value, int? index, bool live)
         {
             if (refreshing || traceTask != null || closed)
@@ -355,12 +370,10 @@ namespace NagaDesk
             bool mutation = action == "wheel" || action == "mode" || action == "profile";
             if (mutation && current == null)
                 return;
-            var arguments = new List<string> { "-B", Path.Combine(root, "naga_gui_backend.py"), action };
             // A hotplug may change Auto's path between a read and a click.
             // Send mutations only to the connection shown in the readback.
             string connection = mutation ? current.Connection : SelectedConnection;
-            if (!String.IsNullOrEmpty(connection))
-                arguments.AddRange(new[] { "--connection", connection });
+            var arguments = BackendArguments(action, connection);
             if (value.HasValue)
                 arguments.AddRange(new[] { "--value", Number(value.Value) });
             if (index.HasValue)
@@ -576,6 +589,8 @@ namespace NagaDesk
             Button("ProbeV2").IsEnabled = ready;
             Button("ReadPower").IsEnabled = ready;
             Button("InspectUsb").IsEnabled = idle;
+            Button("ReconnectButton").IsEnabled = idle;
+            Button("CancelReconnect").IsEnabled = idle;
             Button("KeyPad").IsEnabled = input != null;
             Combo("TraceAction").IsEnabled = traceTask == null;
             Combo("TraceLength").IsEnabled = traceTask == null && Tag("TraceAction") != "probe";
@@ -805,11 +820,7 @@ namespace NagaDesk
         private void ShowUsb(UsbInventory inventory)
         {
             usb = inventory;
-            var rows = inventory.Paths.Select(SummarizeUsbPath).ToList();
-            foreach (UsbDevice device in inventory.Unknown)
-                rows.Add("Unidentified USB device · " + UsbDeviceLocation(device));
-            if (!String.IsNullOrEmpty(inventory.Error))
-                rows.Add(inventory.Error);
+            var rows = UsbRows(inventory);
             Text("UsbStatus").Text = String.Join(Environment.NewLine, rows);
             string logText = String.Join(" | ", rows);
             if (logText != previousUsb)
@@ -817,6 +828,95 @@ namespace NagaDesk
                 Log("USB", logText);
                 previousUsb = logText;
             }
+        }
+
+        private static List<string> UsbRows(UsbInventory inventory)
+        {
+            var rows = inventory.Paths.Select(SummarizeUsbPath).ToList();
+            foreach (UsbDevice device in inventory.Unknown)
+                rows.Add("Unidentified USB device · " + UsbDeviceLocation(device));
+            if (!String.IsNullOrEmpty(inventory.Error))
+                rows.Add(inventory.Error);
+            return rows;
+        }
+
+        private async Task AdvanceReconnectTest()
+        {
+            if (refreshing || traceTask != null || closed)
+                return;
+            var previous = usb;
+            await RunDevice("usb", null, null, false);
+            if (closed)
+                return;
+            if (ReferenceEquals(previous, usb) || !ReconnectTest.HasInventory(usb))
+            {
+                Text("ReconnectStatus").Text = "Windows USB inventory was unavailable. Try this step again.";
+                return;
+            }
+
+            if (reconnectBefore == null)
+            {
+                reconnectBefore = usb;
+                LogReconnectSample("Before unplugging", usb);
+                Button("ReconnectButton").Content = "Mark _removed";
+                Button("CancelReconnect").Visibility = Visibility.Visible;
+                Text("ReconnectStatus").Text = "Unplug the cable at the mouse, wait five seconds, then press Alt+R or select Mark removed.";
+                return;
+            }
+            if (reconnectUnplugged == null)
+            {
+                reconnectUnplugged = usb;
+                LogReconnectSample("Cable removed", usb);
+                Button("ReconnectButton").Content = "Check _reconnected";
+                Text("ReconnectStatus").Text = "Plug the cable back into the mouse, wait five seconds, then press Alt+R or select Check reconnected.";
+                return;
+            }
+
+            UsbInventory after = usb;
+            LogReconnectSample("After reconnecting", after);
+            UsbPath probe = null;
+            var wired = after.Paths.First(path => path.Connection == "wired");
+            var removedWired = reconnectUnplugged.Paths.First(path => path.Connection == "wired");
+            if (wired.HidCount > 0 && wired.Devices.Length > 0 && removedWired.Devices.Length == 0)
+            {
+                refreshing = true;
+                UpdateControls();
+                try
+                {
+                    var result = await Task.Run(() => CallBackend(BackendArguments("status", "wired")));
+                    if (result.Usb != null)
+                        probe = result.Usb.Paths.First(path => path.Connection == "wired");
+                    if (!String.IsNullOrEmpty(result.Error))
+                        Log("Reconnect", "Wired probe: " + result.Error);
+                }
+                catch (Exception error)
+                {
+                    Log("Reconnect", "Wired probe: " + error.Message);
+                }
+                finally
+                {
+                    refreshing = false;
+                    if (!closed)
+                        UpdateControls();
+                }
+            }
+            if (!closed)
+                CompleteReconnectTest(ReconnectTest.Compare(reconnectBefore, reconnectUnplugged, after, probe));
+        }
+
+        private void LogReconnectSample(string step, UsbInventory inventory)
+        {
+            Log("Reconnect", step + " · " + String.Join(" | ", UsbRows(inventory)));
+        }
+
+        private void CompleteReconnectTest(string result)
+        {
+            Log("Reconnect", result);
+            Text("ReconnectStatus").Text = result;
+            Button("ReconnectButton").Content = "_Reconnect test";
+            Button("CancelReconnect").Visibility = Visibility.Collapsed;
+            reconnectBefore = null;
+            reconnectUnplugged = null;
         }
 
         internal static string WheelName(int mode) { return mode >= 0 && mode < Wheels.Length ? Wheels[mode] : "Unknown"; }
@@ -868,6 +968,33 @@ namespace NagaDesk
             return escaped.Append('\\', 2 * slashes).Append('"').ToString();
         }
 
+        private static void VerifyReconnectClassification()
+        {
+            var unknown = new UsbDevice { Code = 43, Port = "port 9, hub 3" };
+            var absent = UsbSample(false);
+            var stableError = UsbSample(false, unknown);
+            var wired = UsbSample(true);
+            string stable = ReconnectTest.Compare(stableError, stableError, stableError, null);
+            string returning = ReconnectTest.Compare(stableError, absent, stableError, null);
+            string newlyPresent = ReconnectTest.Compare(absent, absent, stableError, null);
+            string verified = ReconnectTest.Compare(wired, absent, wired, new UsbPath { Reply = "responsive" });
+            string neverRemoved = ReconnectTest.Compare(wired, wired, wired, new UsbPath { Reply = "responsive" });
+            if (!stable.Contains("stayed present") || !returning.Contains("disappeared and returned") ||
+                !newlyPresent.Contains("appeared after reconnect") || !verified.Contains("the mouse replied") ||
+                !neverRemoved.Contains("still saw a wired V3 Pro"))
+                throw new InvalidOperationException("Reconnect test did not classify the sample USB transitions correctly.");
+        }
+
+        private static UsbInventory UsbSample(bool wired, params UsbDevice[] unknown)
+        {
+            var devices = wired ? new[] { new UsbDevice { Code = 0, Port = "port 5, hub 3" } } : new UsbDevice[0];
+            return new UsbInventory
+            {
+                Paths = new[] { new UsbPath { Connection = "wired", Devices = devices, HidCount = devices.Length } },
+                Unknown = unknown
+            };
+        }
+
         internal void ConfigureSmoke(string directory, bool usbOnly)
         {
             smoke = true;
@@ -884,6 +1011,14 @@ namespace NagaDesk
                     await RunDevice("snapshot", null, null, false);
                     if (!usbOnly && (current == null || profiles.Length == 0))
                         throw new InvalidOperationException(lastError ?? "Missing connected device and profile inventory.");
+                    VerifyReconnectClassification();
+                    await AdvanceReconnectTest();
+                    await AdvanceReconnectTest();
+                    await AdvanceReconnectTest();
+                    if (reconnectBefore != null || !activity.Any(line => line.Contains("Before unplugging")) ||
+                        !activity.Any(line => line.Contains("Cable removed")) ||
+                        !activity.Any(line => line.Contains("After reconnecting")))
+                        throw new InvalidOperationException("The reconnect test did not report all three steps.");
                     if (!RawMouse.Decode(0x0403, -120).SequenceEqual(new[] { "Left down", "Left up", "Vertical wheel -120" }))
                         throw new InvalidOperationException("Raw input flags were decoded incorrectly.");
                     ToggleInput();
@@ -918,7 +1053,7 @@ namespace NagaDesk
                             encoder.Save(stream);
                     }
                     File.WriteAllText(Path.Combine(directory, "passed.txt"), usbOnly
-                        ? "GUI displayed and logged both USB paths, including any disconnected state."
+                        ? "GUI logged both USB paths, completed the three-step reconnect workflow, and passed the simulated transition cases."
                         : "GUI loaded all tabs, registered raw input, and read USB, wheel, profiles, bindings, V2 probe, and power data.");
                     Application.Current.Shutdown(0);
                 }

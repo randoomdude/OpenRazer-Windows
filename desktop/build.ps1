@@ -29,6 +29,7 @@ $options = @(
     "/resource:$(Join-Path $PSScriptRoot 'NagaDesk.xaml'),NagaDesk.xaml"
     (Join-Path $PSScriptRoot 'NagaDesk.cs')
     (Join-Path $PSScriptRoot 'RawMouse.cs')
+    (Join-Path $PSScriptRoot 'ReconnectTest.cs')
 )
 & $compiler @options @references
 if ($LASTEXITCODE -ne 0) {

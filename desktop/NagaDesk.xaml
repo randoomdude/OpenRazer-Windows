@@ -350,6 +350,11 @@
                                 <StackPanel>
                                     <TextBlock Text="USB connections" Style="{StaticResource Heading}"/>
                                     <TextBlock x:Name="UsbStatus" Text="Waiting for Windows USB inventory" Style="{StaticResource Hint}"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,12,0,3">
+                                        <Button x:Name="ReconnectButton" Content="_Reconnect test" Margin="0,0,8,0"/>
+                                        <Button x:Name="CancelReconnect" Content="Cancel test" Visibility="Collapsed"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="ReconnectStatus" Text="Compare Windows USB detection before unplugging, while unplugged, and after reconnecting. Alt+R advances the test." Style="{StaticResource Hint}" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </DockPanel>
                         </Border>

@@ -12,6 +12,8 @@ In Naga Desk, use the **USB trace** tab to choose an action and start the captur
 
 Start with **Diagnostics → Inspect USB**. This check reads Windows Plug and Play and HID inventory without sending mouse commands. With hardware monitoring on, the activity log also records changes in path detection and whether the settings probe gets a response.
 
+Use **Reconnect test** to take three labeled snapshots. Disconnect the cable at the mouse, wait five seconds, and choose **Mark removed**. Reconnect it, wait five seconds, and choose **Check reconnected**. **Alt+R** advances each step when the Diagnostics tab is open. The test checks whether an unidentified device followed the cable and tries a wired settings read if Windows exposes the wired HID control. **Save log** exports the three snapshots and the result.
+
 | Result | What to check |
 | --- | --- |
 | Wired `00E7` is absent while the mouse appears to charge | The mouse has power. To establish a wired data link, connect the mouse itself directly to a computer USB port with the supplied or a known-good data cable. Try a second computer port. |
