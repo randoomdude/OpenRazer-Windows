@@ -1,0 +1,65 @@
+# Naga V3 Pro research
+
+## Scope
+
+The project started with two questions. The first was how much of the Naga V3 Pro wheel Synapse controls and whether the V2 Pro's physical tuning can carry over. The second was why button assignments and wheel settings can change after unplugging, sleeping, switching computers, or opening Synapse.
+
+Razer documents **24 detents per turn** for Tactile and **48 detents per turn** for Precision Tactile on the V3 Pro. Free-Spin disengages the detents. Smart-Reel switches between a tactile preset and Free-Spin according to scroll speed. The V2 Pro officially supports **8–96 steps per turn**, **0–100 tension**, and independent up/down force curves. Software such as X-Mouse Button Control or SmoothScroll can change the amount the page moves per input tick. Physical detents are a separate setting. [Razer V3 Pro support](https://mysupport.razer.com/app/answers/detail/a_id/21025), [Razer V2 Pro wheel guide](https://mysupport.razer.com/app/answers/detail/a_id/9757), [X-Mouse Button Control](https://www.highrez.co.uk/downloads/XMouseButtonControl.htm), [SmoothScroll for Windows](https://www.smoothscroll.net/win/).
+
+OpenRazer provides Linux drivers and protocol references. The Windows utility in this repository speaks to the HID interface through the built-in Windows driver. [OpenRazer](https://github.com/openrazer/openrazer), [V3 Pro development and hardware testing](https://github.com/openrazer/openrazer/pull/2904), [separate Windows OpenRazer port](https://github.com/Ar4ikov/openrazer-win).
+
+## Hardware tests from both sessions
+
+All local hardware results below are from Windows 10 on one Naga V3 Pro through its HyperSpeed receiver. Windows enumerated `1532:00E8` even while the mouse was thought to be connected by cable. The wired product ID is `1532:00E7`. A wired USB or Bluetooth session was outside the verified test set.
+
+| Test | Observed result |
+| --- | --- |
+| Initial probe with Synapse running | Free-Spin, acceleration on, Smart-Reel off, Driver mode, onboard profile ID 1. |
+| Device mode | Normal and Driver could be selected while keeping the same onboard profile ID. |
+| Profile selection | The probe switched between onboard slots 1 and 2 while keeping Driver mode. The firmware reported different wheel settings and button assignments when it loaded the next slot. |
+| Wheel presets and cycle | Tactile, Free-Spin, and Precision Tactile all read back after selection. With Tactile excluded from slot 1's cycle, a Tactile write got a success reply and the mouse settled on Free-Spin. Enabling Tactile in the cycle let the Tactile preset stick. |
+| Acceleration and Smart-Reel | Both toggles and every slider level `0–4` passed write and readback. Each level was checked in the live bank and in the selected saved slot. These tests confirm setting values. Physical acceleration and Smart-Reel switching thresholds were outside the measurements. |
+| Live vs. stored wheel values | A live-only toggle or slider change appeared in bank 0 while the selected saved value stayed the same. Writes to the selected saved slot updated both views. Live-only wheel-mode writes could also update the selected saved slot, so the utility offers that distinction for the two toggles and sliders. |
+| Slot inventory and names | Four assigned slots, IDs 1–4, with maximum 5. The inventory reply was `05 01 02 03 04`. Profile names read successfully from slots 2–4. Slot 1's name command returned status `03`. |
+| Button assignment | For button 1 of the 12-button plate, slot 2 stored Right Arrow and slots 1, 3, and 4 stored the keyboard digit `1`. The live readback followed the selected slot. Switching slot 2 from Driver to Normal preserved its live readback. Actual Windows key events were outside this test. |
+| Synapse resume | The local Synapse log recorded repeated USB timeouts while reading device mode from receiver PID 232 (`00E8`) during an attempt to reapply Driver mode on resume. A later attempt logged success. This is one observed failure path. |
+| V2-style haptics | The V2 wheel-profile list replied with status `02` and payload `01 00 00 00 00 00 00 00 00`. Active and maximum haptic-stage reads and the tested tick, generator settings, and generator-table reads returned zeroes beyond the supplied arguments for the live bank and all four assigned slots. The tests did not establish V3 support for writing custom force curves, notch counts, or tension. |
+
+The multi-step write test restored and verified its starting state in slot 1, including Normal mode, Precision Tactile, acceleration on at level 0, Smart-Reel off at level 2, and a two-mode wheel cycle. A subsequent read showed another onboard slot selected. No cause was assigned to that later change.
+
+## Profiles and reconnects
+
+Three separately observable states matter:
+
+| State | Where to check |
+| --- | --- |
+| The named Synapse profile | The device page in Synapse. A linked game or application can make Synapse select another configuration. |
+| The selected onboard profile and its stored settings | `--profiles --compare-profiles` in the Windows utility and the profile LED under the mouse. Razer's manual lists white for Active Profile and red, green, blue, and cyan for the four numbered slots. |
+| The device mode and live settings | `--watch` or `--profiles`. Mode is a separate hardware value. Bank `0` is the live target for the wheel settings and button read used here. |
+
+At a problematic reconnect, record the transport, mode, selected ID, live binding, saved binding, and actual result from a recognizable button. If the ID changed, check slot selection first. If the selected slot and saved assignment stayed the same, compare the live assignment and actual key event before attributing the symptom to a lost profile. A successful binding read does not establish that Windows emitted the corresponding key. Use the [capture procedure](usb-capture.md) to correlate any mode or slot change with Synapse's traffic. [Razer V3 Pro manual](https://device.report/m/afa0e9fe106199cc376a4e2045a90b9e787178c21e6b6e3debce14a4cbedb226).
+
+## Protocol reference
+
+The Windows transport enumerates the V3 Pro's USB HID configuration collection on interface `MI_03`. The receiver collection reports usage page `0x01`, usage `0x03`, and a 91-byte feature report buffer. Windows uses the leading report ID byte `00`. The remaining 90 bytes contain the protocol report, including transaction ID `1F`, argument length, command class and ID, arguments, and an XOR checksum over protocol offsets 2–87 inclusive. The probe uses `HidD_SetFeature` to submit each request and `HidD_GetFeature` to read the reply. Multi-process use of the probe is serialized while the HID handle is in use.
+
+All IDs below are hexadecimal.
+
+| Function | Class | Read | Write | Notes |
+| --- | --- | --- | --- | --- |
+| Device mode | `00` | `84` | `04` | Normal `00` and Driver `03`, with a second parameter of `00` on writes. |
+| Assigned profile count / list | `05` | `80` / `81` | | The list begins with the maximum profile count and then the assigned IDs. |
+| Selected profile | `05` | `84` | `04` | One profile ID. Select an assigned slot. |
+| Maximum profile count | `05` | `8A` | | One-byte response. |
+| Profile metadata | `05` | `88` | | Profile ID and offset in the request. The observed metadata starts with a 16-byte identifier followed by a UTF-8 name field. |
+| V3 wheel mode | `02` | `B0` | `30` | Value `00` Tactile, `01` Free-Spin, `02` Precision Tactile. |
+| Acceleration toggle | `02` | `96` | `16` | Value `00` or `01`. |
+| Acceleration level | `02` | `A2` | `22` | Value `00` through `04`. |
+| Smart-Reel toggle | `02` | `97` | `17` | Value `00` or `01`. |
+| Smart-Reel level | `02` | `A3` | `23` | Value `00` through `04`. |
+| Wheel-button cycle | `15` | `8B` | `0B` | Enabled-mode mask. `01` Tactile, `02` Free-Spin, `04` Precision Tactile. `07` enables all three. |
+| Button inventory | `02` | `84` | | Count followed by button IDs. |
+| Button assignment | `02` | `8C` | | Bank, button ID, layer, and a function block. This utility only reads assignments. |
+| V2 wheel-profile list | `15` | `87` | | Read-only diagnostic using the V2 nine-byte format. |
+
+Wheel arguments use `[bank, value]`, with bank `00` for live settings or the assigned profile ID for saved settings. Verify wheel mode after it has time to settle. A reply can acknowledge a request before the mechanism finishes moving. The older mode read `02:94` returned `05` (unsupported) on the tested V3. The V3 mode command, sliders, and button-cycle mask were cross-checked against Synapse code or logs and independent implementations. [OpenRazer V3 mode work](https://github.com/openrazer/openrazer/pull/2904), [OpenRazer V2 force curve work](https://github.com/openrazer/openrazer/pull/2956), [OpenSynapse report and profile reference](https://github.com/khaosdoctor/opensynapse/blob/main/PROTOCOL.md), [Secretarybird HyperScroll hardware work](https://github.com/infinityInfinite/secbird/pull/62), [OpenSnek receiver and button captures](https://github.com/gh123man/OpenSnek/tree/main/captures/usb/2026-10-17-naga-v3-pro).

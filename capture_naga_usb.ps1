@@ -1,38 +1,98 @@
 param(
-    [ValidateRange(5, 45)]
-    [int]$Seconds = 20
+    [ValidateSet('probe', 'acceleration-level', 'smart-reel-level', 'wheel-cycle', 'reconnect')]
+    [string]$Action = 'probe',
+
+    [ValidateRange(10, 60)]
+    [int]$Seconds = 30,
+
+    [ValidateSet('wired', 'receiver')]
+    [string]$Connection,
+
+    [string]$OutputDirectory = (Join-Path $PSScriptRoot 'naga-captures')
 )
 
 $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    throw 'Run this script from an Administrator PowerShell window to start USB tracing.'
+    throw 'Open PowerShell as administrator and run this script again.'
 }
-
-$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$session = 'NagaUsb' + [guid]::NewGuid().ToString('N').Substring(0, 10)
-$tracePath = Join-Path $PSScriptRoot "naga-usb-$stamp.etl"
-
-Write-Host "Capturing USB traffic for $Seconds seconds. Use the mouse to change one Synapse wheel control, then restore it."
-Write-Host 'Keep the capture focused by leaving other USB devices idle.'
-
-# UCX FullDataBusTrace and Rundown. Use a short capture and bounded trace file.
-logman start $session -ets -p Microsoft-Windows-USB-UCX 0x8100 4 -o $tracePath -bs 64 -nb 8 64 -f bincirc -max 32
-if ($LASTEXITCODE -ne 0) {
-    throw 'Windows could not start the USB trace.'
-}
-
-try {
-    Start-Sleep -Seconds $Seconds
-} finally {
-    logman stop $session -ets
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warning "Windows did not confirm the trace stopped. Session name: $session"
+if ($Action -eq 'probe') {
+    $python = (Get-Command python.exe -CommandType Application).Source
+    $probeArgs = @('-B', (Join-Path $PSScriptRoot 'naga_scroll_probe.py'), '--profiles')
+    if ($Connection) {
+        $probeArgs += @('--connection', $Connection)
     }
 }
-if (Test-Path -LiteralPath $tracePath) {
-    Write-Host "Trace saved to $tracePath"
-} else {
-    throw "Windows did not produce $tracePath."
+
+New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+$base = Join-Path $OutputDirectory "naga-$Action-$stamp"
+$trace = "$base.etl"
+$markers = "$base.txt"
+$suffix = [guid]::NewGuid().ToString('N').Substring(0, 10)
+$session = "NagaUsb$suffix"
+$providerFile = Join-Path ([IO.Path]::GetTempPath()) "$session.txt"
+
+function Write-Marker([string]$Message) {
+    $line = '{0} {1}' -f (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss.fffK'), $Message
+    Add-Content -LiteralPath $markers -Value $line -Encoding UTF8
+    Write-Host $line
 }
+
+# UCX and xHCI capture the USB 3 host stack. Hub rundown identifies the attached
+# device. USBPORT covers Windows systems with a separate USB 2 host controller.
+@(
+    '{36DA592D-E43A-4E28-AF6F-4BC57C5A11E8} 0x8100 4'
+    '{30E1D284-5D88-459C-83FD-6345B39B19EC} 0x8100 4'
+    '{AC52AD17-CC01-4F85-8DF5-4DCE4333C99B} 0x8001 4'
+    '{C88A4EF5-D048-4013-9408-E04B7DB2814A} 0xFFFFFFFFFFFFFFFF 4'
+) | Set-Content -LiteralPath $providerFile -Encoding ASCII
+
+$running = $false
+try {
+    & logman.exe start $session -ets -pf $providerFile -o $trace -bs 64 -nb 32 128 -f bincirc -max 64
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Windows could not start the USB trace.'
+    }
+    $running = $true
+    Write-Marker "Started $Action"
+
+    if ($Action -eq 'probe') {
+        Write-Marker 'Sending known wheel and profile reads with the Windows probe.'
+        $probeOutput = & $python @probeArgs
+        $probeExit = $LASTEXITCODE
+        Add-Content -LiteralPath $markers -Value $probeOutput -Encoding UTF8
+        $probeOutput | Write-Host
+        if ($probeExit -ne 0) {
+            throw 'The calibration probe failed. Wake the mouse and check the selected connection.'
+        }
+        Start-Sleep -Seconds 1
+    } else {
+        $instructions = @{
+            'acceleration-level' = 'In Synapse, move only the enabled acceleration slider one stop, wait two seconds, then return it to its starting level.'
+            'smart-reel-level' = 'In Synapse, move only the enabled Smart-Reel slider one stop, wait two seconds, then return it to its starting level.'
+            'wheel-cycle' = 'In Synapse, toggle one inactive wheel mode in the wheel button cycle, wait two seconds, then restore it.'
+            'reconnect' = 'With Synapse open, connect or reconnect the mouse by USB during the trace.'
+        }
+        Write-Marker "$Seconds seconds. $($instructions[$Action])"
+        Start-Sleep -Seconds $Seconds
+    }
+} finally {
+    try {
+        if ($running) {
+            & logman.exe stop $session -ets
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "Windows did not confirm that $session stopped."
+            }
+            Write-Marker 'Stopped capture.'
+        }
+    } finally {
+        Remove-Item -LiteralPath $providerFile -ErrorAction SilentlyContinue
+    }
+}
+
+if (-not (Test-Path -LiteralPath $trace -PathType Leaf)) {
+    throw "Windows did not create $trace."
+}
+Write-Host "Trace saved to $trace"
