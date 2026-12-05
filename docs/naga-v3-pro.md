@@ -15,7 +15,7 @@ All local hardware results below are from Windows 10 on one Naga V3 Pro through 
 | Test | Observed result |
 | --- | --- |
 | Initial probe with Synapse running | Free-Spin, acceleration on, Smart-Reel off, Driver mode, onboard profile ID 1. |
-| Device mode | Normal and Driver could be selected while keeping the same onboard profile ID. |
+| Device mode | The initial tests switched Normal and Driver while keeping slot 1. A later desktop test entering Driver mode from slot 2 switched the hardware to slot 1. The utility now detects a slot change, reselects the original assigned slot in the new mode, and verifies both fields. |
 | Profile selection | The probe switched between onboard slots 1 and 2 while keeping Driver mode. The firmware reported different wheel settings and button assignments when it loaded the next slot. |
 | Wheel presets and cycle | Tactile, Free-Spin, and Precision Tactile all read back after selection. With Tactile excluded from slot 1's cycle, a Tactile write got a success reply and the mouse settled on Free-Spin. Enabling Tactile in the cycle let the Tactile preset stick. |
 | Acceleration and Smart-Reel | Both toggles and every slider level `0–4` passed write and readback. Each level was checked in the live bank and in the selected saved slot. These tests confirm setting values. Physical acceleration and Smart-Reel switching thresholds were outside the measurements. |

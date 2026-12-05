@@ -8,7 +8,12 @@ param(
     [ValidateSet('wired', 'receiver')]
     [string]$Connection,
 
-    [string]$OutputDirectory = (Join-Path $PSScriptRoot 'naga-captures')
+    [string]$OutputDirectory = (Join-Path $PSScriptRoot 'naga-captures'),
+
+    [ValidatePattern('^[0-9a-f]{32}$')]
+    [string]$RunId,
+
+    [string]$PythonExecutable = 'python.exe'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,7 +23,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     throw 'Open PowerShell as administrator and run this script again.'
 }
 if ($Action -eq 'probe') {
-    $python = (Get-Command python.exe -CommandType Application).Source
+    $python = (Get-Command $PythonExecutable -CommandType Application).Source
     $probeArgs = @('-B', (Join-Path $PSScriptRoot 'naga_scroll_probe.py'), '--profiles')
     if ($Connection) {
         $probeArgs += @('--connection', $Connection)
@@ -27,9 +32,11 @@ if ($Action -eq 'probe') {
 
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
-$base = Join-Path $OutputDirectory "naga-$Action-$stamp"
+$runSuffix = if ($RunId) { "-$RunId" } else { '' }
+$base = Join-Path $OutputDirectory "naga-$Action-$stamp$runSuffix"
 $trace = "$base.etl"
 $markers = "$base.txt"
+$stopFile = if ($RunId) { Join-Path $OutputDirectory "$RunId.stop" }
 $suffix = [guid]::NewGuid().ToString('N').Substring(0, 10)
 $session = "NagaUsb$suffix"
 $providerFile = Join-Path ([IO.Path]::GetTempPath()) "$session.txt"
@@ -50,7 +57,9 @@ function Write-Marker([string]$Message) {
 ) | Set-Content -LiteralPath $providerFile -Encoding ASCII
 
 $running = $false
+$captureFailure = $null
 try {
+    Write-Marker "Starting $Action capture."
     & logman.exe start $session -ets -pf $providerFile -o $trace -bs 64 -nb 32 128 -f bincirc -max 64
     if ($LASTEXITCODE -ne 0) {
         throw 'Windows could not start the USB trace.'
@@ -76,16 +85,31 @@ try {
             'reconnect' = 'With Synapse open, connect or reconnect the mouse by USB during the trace.'
         }
         Write-Marker "$Seconds seconds. $($instructions[$Action])"
-        Start-Sleep -Seconds $Seconds
+        if ($stopFile) {
+            $wait = [Diagnostics.Stopwatch]::StartNew()
+            while ($wait.Elapsed.TotalSeconds -lt $Seconds -and -not (Test-Path -LiteralPath $stopFile -PathType Leaf)) {
+                Start-Sleep -Milliseconds 250
+            }
+        } else {
+            Start-Sleep -Seconds $Seconds
+        }
     }
+} catch {
+    $captureFailure = $_.Exception.Message
+    throw
 } finally {
     try {
         if ($running) {
             & logman.exe stop $session -ets
             if ($LASTEXITCODE -ne 0) {
                 Write-Warning "Windows did not confirm that $session stopped."
+                $captureFailure = "Windows did not confirm that $session stopped."
+            } else {
+                Write-Marker 'Stopped capture.'
             }
-            Write-Marker 'Stopped capture.'
+        }
+        if ($captureFailure) {
+            Write-Marker $captureFailure
         }
     } finally {
         Remove-Item -LiteralPath $providerFile -ErrorAction SilentlyContinue
@@ -94,5 +118,8 @@ try {
 
 if (-not (Test-Path -LiteralPath $trace -PathType Leaf)) {
     throw "Windows did not create $trace."
+}
+if ($captureFailure) {
+    throw $captureFailure
 }
 Write-Host "Trace saved to $trace"

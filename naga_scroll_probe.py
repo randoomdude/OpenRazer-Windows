@@ -310,6 +310,14 @@ def change_state(handle, mode=None, profile=None):
         send_report(handle, make_report(command_class, 0x04, len(arguments), arguments))
         time.sleep(0.12)
     observed = profile_state(handle)
+    if (mode is not None and observed[0] == mode and observed[1] != before[1]
+            and before[1] in onboard_slots(handle)):
+        # Entering Driver mode can select slot 1. Re-select the original slot
+        # in the new mode and confirm both values before reporting success.
+        print(f"Device selected slot {observed[1]} during the mode switch. Restoring slot {before[1]}.")
+        send_report(handle, make_report(0x05, 0x04, 1, [before[1]]))
+        time.sleep(0.12)
+        observed = profile_state(handle)
     print(f"After: {state_description(observed)}")
     if observed != requested:
         raise RuntimeError("The requested state did not read back. Exit Synapse and check the reported state.")

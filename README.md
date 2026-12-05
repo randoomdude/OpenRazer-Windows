@@ -2,6 +2,28 @@
 
 A Windows HID utility and research log for the Razer Naga V3 Pro. The utility uses Python's standard library and the Windows HID driver. Ordinary reads and writes work without administrator rights. The separate USB tracing script requires an elevated PowerShell.
 
+## Naga Desk
+
+The light-mode Windows desktop app shows the current USB transport, onboard slot, and device mode. Its four tabs cover the wheel, onboard profiles, diagnostics, and USB tracing.
+
+- **Wheel** switches among the three presets, edits the physical wheel-button cycle, and changes either assist toggle and its five levels. Assistance can go to the selected slot or the live bank.
+- **Onboard profiles** lists the stored names and wheel values read from the mouse. You can switch the slot and toggle Driver mode independently.
+- **Diagnostics** records mouse button down/up and wheel deltas during a test, compares a button assignment across banks, and displays hardware and command readback in a local activity log. Test remapped keyboard output with the in-app test area focused. **Power & wake** reads battery, charging state, and the configured idle timer. Pause monitoring for an idle or wake test.
+- **USB trace** runs the capture script with administrator permission and shows the resulting local files. You can stop a timed capture early.
+
+Extract the portable build to a local folder and run `NagaDesk.exe`. Keep the files in the extracted folder together.
+
+### Build the desktop app
+
+Run on x64 Windows 10 or 11 with .NET Framework 4.8 or later. The script uses the Windows .NET Framework compiler. For a source build with an installed Python on PATH:
+
+```powershell
+powershell -NoProfile -File .\desktop\build.ps1
+.\desktop\bin\NagaDesk.exe
+```
+
+For a portable build, supply a [Windows x64 CPython embeddable ZIP](https://www.python.org/downloads/windows/) as `-PythonArchive`. The build places it alongside the app and the two Python modules. The original command-line probe remains available.
+
 ## Read the mouse
 
 Use Python 3.8 or later and run these commands from the repository:

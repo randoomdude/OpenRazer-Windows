@@ -6,6 +6,8 @@ An initial attempt to launch Synapse and capture traffic ended in application di
 
 The updated script adds USB xHCI and hub providers, covers the separate USB 2 host stack, and writes timestamped action markers. Its calibration action sends known HID feature-report reads. The updated script passed PowerShell parsing and the unelevated error-path check. An elevated calibration or targeted reconnect capture remains to be collected.
 
+In Naga Desk, use the **USB trace** tab to choose an action and start the capture. Windows prompts for administrator permission. The app pauses hardware polling during the capture and offers an early stop for timed captures. Use **Open capture folder** to see the local ETL and text markers under `%LOCALAPPDATA%\Naga Desk\Captures`.
+
 ## Calibrate the capture
 
 With Synapse closed and the mouse awake, open **Administrator PowerShell** in the repository and run:

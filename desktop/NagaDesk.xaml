@@ -1,0 +1,432 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Naga Desk" Width="1100" Height="805" MinWidth="850" MinHeight="670"
+        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="14"
+        Background="#F3F7F7" Foreground="#173035" UseLayoutRounding="True">
+    <Window.Resources>
+        <SolidColorBrush x:Key="Ink" Color="#173035"/>
+        <SolidColorBrush x:Key="Muted" Color="#526A70"/>
+        <SolidColorBrush x:Key="Accent" Color="#087E73"/>
+        <SolidColorBrush x:Key="Line" Color="#D6E4E3"/>
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="Heading" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="20"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="13"/>
+            <Setter Property="Padding" Value="22,19"/>
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="#CADBDB"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="15,7"/>
+            <Setter Property="MinHeight" Value="36"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ButtonFrame" CornerRadius="7" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ButtonFrame" Property="Opacity" Value="0.78"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ButtonFrame" Property="BorderBrush" Value="#084D49"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="ButtonFrame" Property="Opacity" Value="0.44"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="{StaticResource Accent}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
+        </Style>
+        <Style x:Key="Switch" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                            <Border x:Name="Rail" Width="42" Height="24" Background="#D3E0E0"
+                                    CornerRadius="12" BorderThickness="1" BorderBrush="Transparent" Margin="0,0,10,0">
+                                <Ellipse x:Name="Thumb" Fill="White" Width="16" Height="16"
+                                         HorizontalAlignment="Left" VerticalAlignment="Center" Margin="3,0"/>
+                            </Border>
+                            <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Rail" Property="Background" Value="{StaticResource Accent}"/>
+                                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Rail" Property="BorderBrush" Value="#084D49"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Padding" Value="9,5"/>
+            <Setter Property="MinHeight" Value="35"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="BorderBrush" Value="#CADBDB"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <Border x:Name="Field" CornerRadius="7" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
+                            <ToggleButton x:Name="DropButton" Focusable="False" ClickMode="Press"
+                                          IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border Background="Transparent" Padding="0,0,11,0">
+                                            <Path Data="M 0 0 L 4 4 L 8 0" Stroke="#526A70" StrokeThickness="1.4"
+                                                  VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter Margin="11,0,26,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
+                            <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom"
+                                   AllowsTransparency="True" Focusable="False">
+                                <Border Background="White" CornerRadius="6" Padding="0,3" BorderThickness="1"
+                                        BorderBrush="{StaticResource Line}" MinWidth="{TemplateBinding ActualWidth}"
+                                        MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                    <ScrollViewer CanContentScroll="True"><ItemsPresenter/></ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.54"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Padding" Value="9,6"/>
+        </Style>
+        <Style TargetType="TabItem">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="Padding" Value="17,10,17,11"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="TabFrame" BorderThickness="0,0,0,3" BorderBrush="Transparent"
+                                Padding="{TemplateBinding Padding}" Background="Transparent">
+                            <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" TextElement.FontWeight="SemiBold"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="TabFrame" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                <Setter TargetName="TabFrame" Property="Background" Value="#E7F2F1"/>
+                                <Setter Property="Foreground" Value="#075D57"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="TabFrame" Property="Background" Value="#E0EFEF"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="DataGrid">
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="CanUserAddRows" Value="False"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="#E6EEEE"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+            <Setter Property="RowHeight" Value="38"/>
+            <Setter Property="ColumnHeaderHeight" Value="35"/>
+        </Style>
+        <Style TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="#EDF4F4"/>
+            <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="9,0"/>
+        </Style>
+        <Style TargetType="DataGridCell">
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridCell">
+                        <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="#E2F1EF"/></Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+    <Border Background="#F3F7F7" Padding="28,21,28,15">
+    <Grid>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Grid Margin="0,0,0,17">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Text="Naga Desk" FontSize="32" FontWeight="SemiBold"/>
+                <TextBlock Text="Razer Naga V3 Pro" Style="{StaticResource Hint}" Margin="1,0,0,0"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Background="#E5F4F0" CornerRadius="18" Padding="12,8" Margin="0,0,11,0">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse x:Name="LinkDot" Fill="#779095" Width="8" Height="8" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="LinkState" Text="Connecting…" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+                <ComboBox x:Name="ConnectionChoice" AutomationProperties.Name="USB connection" Width="139" SelectedIndex="0" Margin="0,0,8,0">
+                    <ComboBoxItem Content="Auto-detect" Tag=""/>
+                    <ComboBoxItem Content="2.4 GHz receiver" Tag="receiver"/>
+                    <ComboBoxItem Content="Wired USB" Tag="wired"/>
+                </ComboBox>
+                <Button x:Name="RefreshButton" Content="Refresh"/>
+            </StackPanel>
+        </Grid>
+        <TabControl x:Name="Tabs" Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="0,14,0,0">
+            <TabItem Header="Wheel">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <Grid x:Name="WheelControls">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="Scroll mode" Style="{StaticResource Heading}"/>
+                                    <TextBlock Text="Choose how the wheel feels when you turn it." Style="{StaticResource Hint}" Margin="0,0,0,15"/>
+                                    <Button x:Name="ModeTactile" Content="Tactile  ·  24 steps" Margin="0,0,0,8"/>
+                                    <Button x:Name="ModePrecision" Content="Precision Tactile  ·  48 steps" Margin="0,0,0,8"/>
+                                    <Button x:Name="ModeFree" Content="Free-Spin  ·  smooth"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Wheel button cycle" Style="{StaticResource Heading}"/>
+                                    <TextBlock Text="Choose which modes the physical wheel button cycles through." Style="{StaticResource Hint}" Margin="0,0,0,13"/>
+                                    <WrapPanel>
+                                        <CheckBox x:Name="CycleTactile" Content="Tactile" Margin="0,0,16,9"/>
+                                        <CheckBox x:Name="CyclePrecision" Content="Precision Tactile" Margin="0,0,16,9"/>
+                                        <CheckBox x:Name="CycleFree" Content="Free-Spin" Margin="0,0,12,9"/>
+                                    </WrapPanel>
+                                    <Button x:Name="ApplyCycle" Content="Apply cycle" HorizontalAlignment="Left" Margin="0,5,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="Scroll assistance" Style="{StaticResource Heading}"/>
+                                    <TextBlock Text="Write assistance settings to" Style="{StaticResource Hint}" Margin="0,2,0,5"/>
+                                    <ComboBox x:Name="WriteTarget" AutomationProperties.Name="Assistance write target" SelectedIndex="0" Margin="0,0,0,18">
+                                        <ComboBoxItem Content="Selected onboard slot"/>
+                                        <ComboBoxItem Content="Live settings only"/>
+                                    </ComboBox>
+                                    <CheckBox x:Name="AccelerationToggle" Content="Scroll acceleration" Style="{StaticResource Switch}"/>
+                                    <TextBlock Text="Amplifies fast scrolling in Free-Spin." Style="{StaticResource Hint}" Margin="0,7,0,8"/>
+                                    <ComboBox x:Name="AccelerationLevel" AutomationProperties.Name="Acceleration level" Margin="0,0,0,16"/>
+                                    <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Margin="0,0,0,16"/>
+                                    <CheckBox x:Name="SmartToggle" Content="Smart-Reel" Style="{StaticResource Switch}"/>
+                                    <TextBlock Text="Switches to Free-Spin when the wheel turns quickly." Style="{StaticResource Hint}" Margin="0,7,0,8"/>
+                                    <ComboBox x:Name="SmartLevel" AutomationProperties.Name="Smart-Reel level"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Live wheel readback" Style="{StaticResource Heading}"/>
+                                    <TextBlock x:Name="LiveWheelInfo" Text="Waiting for the mouse" Style="{StaticResource Hint}"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="Onboard profiles">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <StackPanel>
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Selected onboard slot" Style="{StaticResource Heading}"/>
+                                    <TextBlock x:Name="ActiveProfileInfo" Text="Waiting for the mouse" Style="{StaticResource Hint}" Margin="0,0,0,12"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <ComboBox x:Name="ProfilePicker" AutomationProperties.Name="Onboard profile" DisplayMemberPath="Choice" Width="222" Margin="0,0,8,0"/>
+                                        <Button x:Name="SelectProfile" Content="Switch" Style="{StaticResource Primary}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Device mode" Style="{StaticResource Heading}"/>
+                                    <TextBlock Text="Switch between Normal and Driver mode while keeping the same onboard slot." Style="{StaticResource Hint}" Margin="0,0,0,13"/>
+                                    <CheckBox x:Name="DriverToggle" Content="Driver mode" Style="{StaticResource Switch}"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Stored wheel settings" Style="{StaticResource Heading}"/>
+                                <TextBlock Text="Read directly from each onboard slot." Style="{StaticResource Hint}" Margin="0,0,0,13"/>
+                                <DataGrid x:Name="ProfileTable" SelectionMode="Single">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Slot" Binding="{Binding Id}" Width="50" MinWidth="50"/>
+                                        <DataGridTextColumn Header="Stored name" Binding="{Binding DisplayName}" Width="*" MinWidth="210"/>
+                                        <DataGridTextColumn Header="Wheel mode" Binding="{Binding WheelMode}" Width="*" MinWidth="130"/>
+                                        <DataGridTextColumn Header="Acceleration" Binding="{Binding Acceleration}" Width="*" MinWidth="104"/>
+                                        <DataGridTextColumn Header="Smart-Reel" Binding="{Binding SmartReel}" Width="*" MinWidth="94"/>
+                                        <DataGridTextColumn Header="Wheel button cycle" Binding="{Binding Cycle}" Width="2*" MinWidth="244"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="Diagnostics">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Click and wheel test" Style="{StaticResource Heading}"/>
+                                    <TextBlock Text="Start logging to record Naga mouse buttons and wheel movement. Use the focused test area for button remaps that emit keys." Style="{StaticResource Hint}" Margin="0,0,0,12"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button x:Name="InputButton" Content="Start input test" Style="{StaticResource Primary}" Margin="0,0,10,0"/>
+                                        <TextBlock x:Name="InputCount" Text="0 input events" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <Button x:Name="KeyPad" Content="Click here, then test a key remap" Margin="0,11,0,0" HorizontalAlignment="Stretch"/>
+                                    <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Margin="0,14,0,11"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button x:Name="ReadPower" Content="Power &amp; wake" Margin="0,0,10,0"/>
+                                        <TextBlock x:Name="PowerInfo" Text="Battery and sleep timer" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Column="2" Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Button assignment check" Style="{StaticResource Heading}"/>
+                                    <TextBlock Text="Compare the live assignment with every onboard slot. Enter a decimal or hex button ID." Style="{StaticResource Hint}" Margin="0,0,0,13"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBox x:Name="BindingId" AutomationProperties.Name="Button ID" Text="0x40" Height="36" Width="80" Padding="7" Margin="0,0,8,0"/>
+                                        <Button x:Name="ReadBinding" Content="Read assignment" Margin="0,0,8,0"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="BindingInfo" Text="0x40 is button 1 on the 12-button side plate." Style="{StaticResource Hint}" FontSize="12" Margin="0,10,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Activity log" Style="{StaticResource Heading}"/>
+                                        <CheckBox x:Name="PollToggle" Content="Monitor hardware changes" Margin="0,1,0,4"/>
+                                        <TextBlock Text="Turn monitoring off for an idle or wake test." Style="{StaticResource Hint}"/>
+                                    </StackPanel>
+                                    <WrapPanel Grid.Column="1" VerticalAlignment="Top">
+                                        <Button x:Name="ProbeV2" Content="Read V2 wheel list" Margin="0,0,8,0"/>
+                                        <Button x:Name="ClearLog" Content="Clear" Margin="0,0,8,0"/>
+                                        <Button x:Name="SaveLog" Content="Save log"/>
+                                    </WrapPanel>
+                                </Grid>
+                                <ListBox x:Name="Activity" AutomationProperties.Name="Activity log" Height="148" BorderBrush="{StaticResource Line}"
+                                         Background="#F8FBFB" FontFamily="Consolas" FontSize="12"
+                                         HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="USB trace">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <StackPanel>
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="Capture a USB event trace" Style="{StaticResource Heading}"/>
+                                <TextBlock Text="Windows will ask for administrator permission. The trace stays on this PC and may include traffic from other USB devices." Style="{StaticResource Hint}" Margin="0,0,0,17"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Action" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                        <ComboBox x:Name="TraceAction" AutomationProperties.Name="Trace action" SelectedIndex="0">
+                                            <ComboBoxItem Content="Calibrate with known HID reads" Tag="probe"/>
+                                            <ComboBoxItem Content="Synapse acceleration level" Tag="acceleration-level"/>
+                                            <ComboBoxItem Content="Synapse Smart-Reel level" Tag="smart-reel-level"/>
+                                            <ComboBoxItem Content="Synapse wheel button cycle" Tag="wheel-cycle"/>
+                                            <ComboBoxItem Content="Reconnect over USB" Tag="reconnect"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Capture length" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                        <ComboBox x:Name="TraceLength" AutomationProperties.Name="Capture duration" SelectedIndex="1">
+                                            <ComboBoxItem Content="15 seconds" Tag="15"/>
+                                            <ComboBoxItem Content="30 seconds" Tag="30"/>
+                                            <ComboBoxItem Content="45 seconds" Tag="45"/>
+                                            <ComboBoxItem Content="60 seconds" Tag="60"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock x:Name="TraceInstruction" Style="{StaticResource Hint}" Margin="0,13,0,17"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="TraceButton" Content="Start USB trace" Style="{StaticResource Primary}" Margin="0,0,8,0"/>
+                                    <Button x:Name="StopTrace" Content="Stop capture" Margin="0,0,8,0" IsEnabled="False"/>
+                                    <Button x:Name="OpenCaptures" Content="Open capture folder"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Capture status" Style="{StaticResource Heading}"/>
+                                <TextBlock x:Name="TraceStatus" Text="Ready to record" Style="{StaticResource Hint}"/>
+                                <ListBox x:Name="TraceHistory" AutomationProperties.Name="USB capture history" Height="122" Margin="0,12,0,0"
+                                         BorderBrush="{StaticResource Line}" Background="#F8FBFB" FontFamily="Consolas" FontSize="12"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+        <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="1,10,1,0">
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="Status" Style="{StaticResource Hint}" Text="Reading device settings…"/>
+                <TextBlock x:Name="ModeSummary" Grid.Column="1" Text="Waiting for device" FontWeight="SemiBold" Margin="15,0,0,0"/>
+            </Grid>
+        </Border>
+    </Grid>
+    </Border>
+</Window>

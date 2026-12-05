@@ -4,3 +4,4 @@ naga-captures/
 *.etl
 *.pcap
 *.pcapng
+desktop/bin/
