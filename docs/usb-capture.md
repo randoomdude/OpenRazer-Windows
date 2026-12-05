@@ -8,6 +8,19 @@ The updated script adds USB xHCI and hub providers, covers the separate USB 2 ho
 
 In Naga Desk, use the **USB trace** tab to choose an action and start the capture. Windows prompts for administrator permission. The app pauses hardware polling during the capture and offers an early stop for timed captures. Use **Open capture folder** to see the local ETL and text markers under `%LOCALAPPDATA%\Naga Desk\Captures`.
 
+## Check the USB data path
+
+Start with **Diagnostics → Inspect USB**. This check reads Windows Plug and Play and HID inventory without sending mouse commands. With hardware monitoring on, the activity log also records changes in path detection and whether the settings probe gets a response.
+
+| Result | What to check |
+| --- | --- |
+| Wired `00E7` is absent while the mouse appears to charge | The mouse has power. To establish a wired data link, connect the mouse itself directly to a computer USB port with the supplied or a known-good data cable. Try a second computer port. |
+| Receiver `00E8` is present and the probe gets no reply | Windows sees the receiver. If the mouse is in the center **OFF** position and the cable is supplying power only, the receiver remains listed even though the mouse cannot respond through it. |
+| An unidentified USB device shows a problem code | Compare before unplugging, while unplugged, and after reconnecting. An error that follows the cable or device is useful evidence. An existing unidentified device on another port can be unrelated. |
+| Wired `00E7` is present, but the HID control is missing | Windows recognized the mouse, so the USB data link reached enumeration. Record the USB problem code and inspect the HID interface in Device Manager. |
+
+For an isolated wired test, set the underside wireless selector to the center **OFF** position and plug the data cable directly into the mouse and computer. If a spare pointer is available, disconnect the receiver side as well. A successful wired probe shows `Wired 00E7` and a mouse reply. **Auto-detect** tries this path first and falls back to a responding receiver. Use **Wired USB** in the connection picker to prevent fallback during the test. [Razer setup guide, wired mode](https://manuals.plus/m/afa0e9fe106199cc376a4e2045a90b9e787178c21e6b6e3debce14a4cbedb226_optim.pdf#page=9), [Microsoft USB enumeration troubleshooting](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/case-study--troubleshooting-an-unknown-usb-device-).
+
 ## Calibrate the capture
 
 With Synapse closed and the mouse awake, open **Administrator PowerShell** in the repository and run:

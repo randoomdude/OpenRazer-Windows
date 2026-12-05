@@ -1,15 +1,136 @@
 """JSON interface for the desktop app, backed by the same HID code as the CLI."""
 
 import argparse
+import ctypes as c
 import io
 import json
-from contextlib import redirect_stdout
+import re
+from collections import Counter
+from contextlib import ExitStack, contextmanager, redirect_stdout
+from ctypes import wintypes as w
+from uuid import UUID
 
 import naga_scroll_probe as naga
 
 
-def snapshot(handle, connection, full):
-    mode, slot = naga.profile_state(handle)
+class DeviceProperty(c.Structure):
+    _fields_ = [("guid", c.c_ubyte * 16), ("pid", w.DWORD)]
+
+
+_location = DeviceProperty(
+    (c.c_ubyte * 16).from_buffer_copy(UUID("a45c254e-df1c-4efd-8020-67d146a850e0").bytes_le), 15
+)
+_usb_flags = 0x101  # CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT
+_ulong_out = c.POINTER(w.ULONG)
+_device_id_size = naga.bind(naga.cfg, "CM_Get_Device_ID_List_SizeW", w.DWORD, _ulong_out, w.LPCWSTR, w.ULONG)
+_device_ids = naga.bind(naga.cfg, "CM_Get_Device_ID_ListW", w.DWORD, w.LPCWSTR, naga.ptr, w.ULONG, w.ULONG)
+_locate = naga.bind(naga.cfg, "CM_Locate_DevNodeW", w.DWORD, _ulong_out, w.LPCWSTR, w.ULONG)
+_node_status = naga.bind(naga.cfg, "CM_Get_DevNode_Status", w.DWORD, _ulong_out, _ulong_out, w.ULONG, w.ULONG)
+_node_property = naga.bind(
+    naga.cfg, "CM_Get_DevNode_PropertyW", w.DWORD, w.ULONG, c.POINTER(DeviceProperty),
+    _ulong_out, naga.ptr, _ulong_out, w.ULONG
+)
+
+
+def present_usb_ids():
+    # A hotplug can change the length between the size query and the read.
+    for _ in range(3):
+        size = w.ULONG()
+        status = _device_id_size(c.byref(size), "USB", _usb_flags)
+        if status:
+            break
+        buffer = c.create_unicode_buffer(size.value)
+        status = _device_ids("USB", buffer, size.value, _usb_flags)
+        if not status:
+            return buffer[:].upper().split("\0")
+        if status != 0x1A:  # CR_BUFFER_SMALL
+            break
+    raise RuntimeError(f"Windows USB inventory failed (Configuration Manager 0x{status:02X}).")
+
+
+def usb_device_details(instance):
+    device = w.ULONG()
+    if _locate(c.byref(device), instance, 0):
+        return {"Code": None, "Port": None}
+    state, problem = w.ULONG(), w.ULONG()
+    status = _node_status(c.byref(state), c.byref(problem), device, 0)
+    code = None if status else problem.value if state.value & 0x400 else 0  # DN_HAS_PROBLEM
+    buffer = c.create_unicode_buffer(256)
+    kind, length = w.ULONG(), w.ULONG(c.sizeof(buffer))
+    status = _node_property(device, c.byref(_location), c.byref(kind), buffer, c.byref(length), 0)
+    port = re.fullmatch(r"Port_#(\d+)\.Hub_#(\d+)", buffer.value) if not status and kind.value == 0x12 else None
+    return {"Code": code, "Port": f"port {int(port[1])}, hub {int(port[2])}" if port else None}
+
+
+def usb_inventory():
+    errors = []
+    try:
+        instances = present_usb_ids()
+    except RuntimeError as exc:
+        instances = None
+        errors.append(str(exc))
+    try:
+        counts = Counter(connection for connection, _ in naga.naga_interfaces())
+    except RuntimeError as exc:
+        counts = None
+        errors.append(str(exc))
+
+    paths = []
+    for connection, product in (("wired", "00E7"), ("receiver", "00E8")):
+        devices = [usb_device_details(device) for device in (instances or ())
+                   if device.startswith(f"USB\\VID_1532&PID_{product}\\")]
+        paths.append({
+            "Connection": connection,
+            "Devices": devices if instances is not None else None,
+            "HidCount": counts[connection] if counts is not None else None,
+        })
+    unknown = [usb_device_details(device) for device in (instances or ())
+               if re.match(r"^USB\\(?:VID_0000&PID_000[12]|UNKNOWN)\\", device)]
+    return {"Paths": paths, "Unknown": unknown, "Error": " ".join(errors)}
+
+
+def candidate_paths(usb, selection):
+    return [path for path in usb["Paths"] if selection is None or path["Connection"] == selection]
+
+
+def no_reply_message(paths):
+    attempted = [path for path in paths if path.get("Reply") == "unavailable"]
+    if attempted:
+        target = "The receiver is present" if len(attempted) == 1 and attempted[0]["Connection"] == "receiver" else "USB is present"
+        return target + ", but the mouse settings did not respond. See Diagnostics for details."
+    if any(path["Devices"] for path in paths):
+        return "Windows sees the USB device, but its Naga control interface is unavailable."
+    if all(path["Devices"] is None for path in paths):
+        return "Windows USB inventory is unavailable. See Diagnostics for details."
+    if len(paths) == 1 and paths[0]["Connection"] == "wired":
+        return "Windows has not detected a wired Naga data connection (1532:00E7)."
+    return "No Naga wired or receiver control path is available." if len(paths) > 1 else "Windows has not detected the Naga receiver (1532:00E8)."
+
+
+@contextmanager
+def responding_device(usb, selection):
+    # The inventory is ordered wired-first. Auto can fall back on reads;
+    # the app supplies an explicit transport for mutations.
+    paths = candidate_paths(usb, selection)
+    for path in paths:
+        if path["HidCount"] == 0:
+            continue
+        with ExitStack() as stack:
+            try:
+                connection, handle = stack.enter_context(naga.device_connection(path["Connection"]))
+                state = naga.profile_state(handle)
+            except (RuntimeError, OSError) as exc:
+                path["Reply"] = "unavailable"
+                path["Detail"] = str(exc)
+                continue
+            path["Reply"] = "responsive"
+            yield handle, connection, state
+            return
+    raise RuntimeError(no_reply_message(paths))
+
+
+def snapshot(handle, connection, full, state=None):
+    mode, slot = state if state is not None else naga.profile_state(handle)
     result = {
         "Connection": connection,
         "Mode": mode,
@@ -70,7 +191,7 @@ def power_details(handle):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "snapshot", "wheel", "mode", "profile", "binding", "v2", "power"))
+    parser.add_argument("action", choices=("status", "snapshot", "wheel", "mode", "profile", "binding", "v2", "power", "usb"))
     parser.add_argument("--connection", choices=("wired", "receiver"))
     parser.add_argument("--index", type=int, choices=range(len(naga.WHEEL_SETTINGS)))
     parser.add_argument("--value", type=int)
@@ -79,12 +200,18 @@ def main():
     parser.add_argument("--live", action="store_true")
     args = parser.parse_args()
     message = io.StringIO()
+    usb = usb_inventory()
+    action = args.action
+    if action == "usb":
+        print(json.dumps({"Usb": usb}))
+        return
     try:
-        with naga.device_connection(args.connection) as (connection, handle), redirect_stdout(message):
-            action = args.action
-            if action in ("wheel", "mode", "profile"):
-                mode, slot = naga.profile_state(handle)
-                if (mode, slot) != (args.expected_mode, args.expected_slot):
+        mutation = action in ("wheel", "mode", "profile")
+        if mutation and args.connection is None:
+            raise RuntimeError("Choose the USB path before changing mouse settings.")
+        with responding_device(usb, args.connection) as (handle, connection, state), redirect_stdout(message):
+            if mutation:
+                if state != (args.expected_mode, args.expected_slot):
                     raise RuntimeError("The device mode or selected slot changed. Refresh before changing settings.")
             if action == "wheel":
                 if args.index is None:
@@ -100,7 +227,7 @@ def main():
                 naga.change_state(handle, mode=args.value)
             elif action == "profile":
                 naga.change_state(handle, profile=args.value)
-            result = snapshot(handle, connection, action in ("snapshot", "wheel", "mode", "profile"))
+            result = snapshot(handle, connection, action == "snapshot" or mutation, None if mutation else state)
             if action == "binding":
                 if args.value is None or not 1 <= args.value <= 255:
                     raise RuntimeError("Enter a button ID between 1 and 255.")
@@ -113,6 +240,7 @@ def main():
     except (RuntimeError, OSError) as exc:
         result = {"Error": str(exc)}
     result["Message"] = message.getvalue().strip()
+    result["Usb"] = usb
     print(json.dumps(result))
 
 

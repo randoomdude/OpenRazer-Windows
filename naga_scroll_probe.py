@@ -286,7 +286,9 @@ def profile_state(handle):
     mode_status, mode = query(handle, 0x00, 0x84, 2, first_argument=0)
     slot_status, slot = query(handle, 0x05, 0x84, 1, first_argument=0)
     if mode_status != 2 or len(mode) != 2 or slot_status != 2 or len(slot) != 1:
-        raise RuntimeError("Could not read device mode and active onboard profile.")
+        raise RuntimeError(
+            f"Device mode status 0x{mode_status:02X}, profile select status 0x{slot_status:02X}."
+        )
     return mode[0], slot[0]
 
 def state_description(state):

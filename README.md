@@ -8,10 +8,12 @@ The light-mode Windows desktop app shows the current USB transport, onboard slot
 
 - **Wheel** switches among the three presets, edits the physical wheel-button cycle, and changes either assist toggle and its five levels. Assistance can go to the selected slot or the live bank.
 - **Onboard profiles** lists the stored names and wheel values read from the mouse. You can switch the slot and toggle Driver mode independently.
-- **Diagnostics** records mouse button down/up and wheel deltas during a test, compares a button assignment across banks, and displays hardware and command readback in a local activity log. Test remapped keyboard output with the in-app test area focused. **Power & wake** reads battery, charging state, and the configured idle timer. Pause monitoring for an idle or wake test.
+- **Diagnostics** records mouse button down/up and wheel deltas during a test, compares a button assignment across banks, and displays hardware and command readback in a local activity log. **Inspect USB** shows which paths Windows detects even when the mouse is unavailable. **Power & wake** reads battery, charging state, and the configured idle timer. Pause monitoring for an idle or wake test.
 - **USB trace** runs the capture script with administrator permission and shows the resulting local files. You can stop a timed capture early.
 
 Extract the portable build to a local folder and run `NagaDesk.exe`. Keep the files in the extracted folder together.
+
+**Auto-detect** tries a responding wired path first, then the receiver. A manual connection choice restricts control to that path. [Connection troubleshooting](docs/usb-capture.md#check-the-usb-data-path).
 
 ### Build the desktop app
 

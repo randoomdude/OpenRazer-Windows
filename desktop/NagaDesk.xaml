@@ -344,6 +344,15 @@
                                 </StackPanel>
                             </Border>
                         </Grid>
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                            <DockPanel>
+                                <Button x:Name="InspectUsb" Content="Inspect USB" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="12,0,0,0"/>
+                                <StackPanel>
+                                    <TextBlock Text="USB connections" Style="{StaticResource Heading}"/>
+                                    <TextBlock x:Name="UsbStatus" Text="Waiting for Windows USB inventory" Style="{StaticResource Hint}"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
                                 <Grid Margin="0,0,0,10">

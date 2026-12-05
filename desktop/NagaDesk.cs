@@ -51,6 +51,28 @@ namespace NagaDesk
         public int? IdleSeconds { get; set; }
     }
 
+    public sealed class UsbDevice
+    {
+        public int? Code { get; set; }
+        public string Port { get; set; }
+    }
+
+    public sealed class UsbPath
+    {
+        public string Connection { get; set; }
+        public UsbDevice[] Devices { get; set; }
+        public int? HidCount { get; set; }
+        public string Reply { get; set; }
+        public string Detail { get; set; }
+    }
+
+    public sealed class UsbInventory
+    {
+        public UsbPath[] Paths { get; set; }
+        public UsbDevice[] Unknown { get; set; }
+        public string Error { get; set; }
+    }
+
     public sealed class DeviceReply
     {
         public string Error { get; set; }
@@ -63,6 +85,7 @@ namespace NagaDesk
         public int? Maximum { get; set; }
         public BindingRow[] Bindings { get; set; }
         public PowerDetails Power { get; set; }
+        public UsbInventory Usb { get; set; }
     }
 
     internal static class Program
@@ -76,14 +99,14 @@ namespace NagaDesk
                 using (Stream design = Assembly.GetExecutingAssembly().GetManifestResourceStream("NagaDesk.xaml"))
                 {
                     var controller = new Dashboard((Window)XamlReader.Load(design));
-                    if (args.Length == 2 && args[0] == "--smoke")
-                        controller.ConfigureSmoke(args[1]);
+                    if (args.Length == 2 && args[0].StartsWith("--smoke", StringComparison.Ordinal))
+                        controller.ConfigureSmoke(args[1], args[0] == "--smoke-usb");
                     return app.Run(controller.Window);
                 }
             }
             catch (Exception error)
             {
-                if (args.Length == 2 && args[0] == "--smoke")
+                if (args.Length == 2 && args[0].StartsWith("--smoke", StringComparison.Ordinal))
                     File.WriteAllText(Path.Combine(args[1], "error.txt"), error.ToString());
                 else
                     MessageBox.Show(error.Message, "Naga Desk", MessageBoxButton.OK, MessageBoxImage.Error);
@@ -114,6 +137,7 @@ namespace NagaDesk
         private readonly string captureFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Naga Desk", "Captures");
         private readonly string python;
         private readonly DispatcherTimer timer;
+        private readonly DispatcherTimer usbDebounce;
         private readonly DispatcherTimer traceTimer;
         private readonly ObservableCollection<string> activity = new ObservableCollection<string>();
         private readonly ObservableCollection<string> captures = new ObservableCollection<string>();
@@ -126,6 +150,8 @@ namespace NagaDesk
         private bool rendering;
         private bool cycleDirty;
         private string previousState;
+        private string previousUsb;
+        private UsbInventory usb;
         private string lastError;
         private RawMouse input;
         private int inputEvents;
@@ -157,6 +183,13 @@ namespace NagaDesk
                 if (Check("PollToggle").IsChecked == true && !refreshing && traceTask == null)
                     await RunDevice(current == null ? "snapshot" : "status", null, null, false);
             };
+            usbDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            usbDebounce.Tick += async delegate
+            {
+                usbDebounce.Stop();
+                if (!smoke && Check("PollToggle").IsChecked == true && !refreshing && traceTask == null)
+                    await RunDevice(current == null ? "snapshot" : "status", null, null, false);
+            };
             traceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
             traceTimer.Tick += delegate { CheckTraceMarker(); };
             WireEvents();
@@ -166,6 +199,12 @@ namespace NagaDesk
 
         private void WireEvents()
         {
+            Window.SourceInitialized += delegate
+            {
+                var source = (HwndSource)PresentationSource.FromVisual(Window);
+                if (source != null)
+                    source.AddHook(OnUsbDeviceChange);
+            };
             Window.Loaded += async delegate
             {
                 if (smoke)
@@ -180,6 +219,7 @@ namespace NagaDesk
             {
                 closed = true;
                 timer.Stop();
+                usbDebounce.Stop();
                 traceTimer.Stop();
                 if (input != null)
                 {
@@ -249,6 +289,7 @@ namespace NagaDesk
             };
             Button("ProbeV2").Click += async delegate { await RunDevice("v2", null, null, false); };
             Button("ReadPower").Click += async delegate { await RunDevice("power", null, null, false); };
+            Button("InspectUsb").Click += async delegate { await RunDevice("usb", null, null, false); };
             Button("InputButton").Click += delegate { ToggleInput(); };
             Button("KeyPad").Click += delegate
             {
@@ -280,6 +321,16 @@ namespace NagaDesk
             };
         }
 
+        private IntPtr OnUsbDeviceChange(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (message == 0x0219 && wParam.ToInt64() == 0x0007) // WM_DEVICECHANGE / DBT_DEVNODES_CHANGED
+            {
+                usbDebounce.Stop();
+                usbDebounce.Start();
+            }
+            return IntPtr.Zero;
+        }
+
         private void WireAssist(string toggleName, string levelName, int index)
         {
             Check(toggleName).Click += async delegate
@@ -305,7 +356,9 @@ namespace NagaDesk
             if (mutation && current == null)
                 return;
             var arguments = new List<string> { "-B", Path.Combine(root, "naga_gui_backend.py"), action };
-            string connection = SelectedConnection;
+            // A hotplug may change Auto's path between a read and a click.
+            // Send mutations only to the connection shown in the readback.
+            string connection = mutation ? current.Connection : SelectedConnection;
             if (!String.IsNullOrEmpty(connection))
                 arguments.AddRange(new[] { "--connection", connection });
             if (value.HasValue)
@@ -325,11 +378,25 @@ namespace NagaDesk
                 DeviceReply result = await Task.Run(() => CallBackend(arguments));
                 if (closed)
                     return;
+                if (result.Usb != null)
+                    ShowUsb(result.Usb);
+                if (action == "usb")
+                {
+                    if (current != null && usb != null && usb.Paths.Any(path => path.Connection == current.Connection && path.HidCount == 0))
+                    {
+                        current = null;
+                        previousState = null;
+                        ResetDetails();
+                    }
+                    SetStatus("USB inventory recorded. Refresh to test a mouse reply.", false);
+                    return;
+                }
                 if (!String.IsNullOrEmpty(result.Error))
                     throw new InvalidOperationException(result.Error);
                 if (result.Live == null || result.Live.Length != 6)
                     throw new InvalidOperationException("Incomplete wheel readback.");
-                bool slotChanged = current != null && (current.Slot != result.Slot || current.Connection != result.Connection);
+                bool connectionChanged = current != null && current.Connection != result.Connection;
+                bool slotChanged = current != null && (current.Slot != result.Slot || connectionChanged);
                 bool cycleChanged = current != null && current.Live[5] != result.Live[5];
                 bool wheelChanged = current != null && !current.Live.SequenceEqual(result.Live);
                 if (result.Profiles != null)
@@ -337,6 +404,8 @@ namespace NagaDesk
                     profiles = result.Profiles;
                     maximum = result.Maximum;
                 }
+                else if (connectionChanged)
+                    ResetDetails();
                 if (slotChanged || cycleChanged || result.Profiles != null)
                     cycleDirty = false;
                 string summary = Describe(result);
@@ -359,7 +428,7 @@ namespace NagaDesk
                 {
                     var power = result.Power;
                     string battery = power.BatteryPercent.HasValue ? power.BatteryPercent + "%" : "Battery unavailable";
-                    string charging = !power.Charging.HasValue ? "Charge state unavailable" : power.Charging.Value ? "Charging" : "Discharging";
+                    string charging = !power.Charging.HasValue ? "Charge state unavailable" : power.Charging.Value ? "Charging" : "Charging off";
                     string idle = power.IdleSeconds.HasValue ? "Idle timer " + power.IdleSeconds + " s" : "Idle timer unavailable";
                     Text("PowerInfo").Text = battery + "  ·  " + charging + "  ·  " + idle;
                     Log("Power", Text("PowerInfo").Text);
@@ -445,7 +514,7 @@ namespace NagaDesk
                 var connected = current != null;
                 Find<System.Windows.Shapes.Ellipse>("LinkDot").Fill = connected ? Accent : Muted;
                 Text("LinkState").Text = connected ? ConnectionName(current.Connection) + " connected"
-                    : (refreshing ? "Reading device…" : "Mouse unavailable");
+                    : (refreshing ? "Reading device…" : OfflineLink());
                 Text("ModeSummary").Text = connected ? "Slot " + current.Slot + "  ·  " + DeviceMode(current.Mode) : "No device readback";
                 Text("LiveWheelInfo").Text = connected
                     ? WheelName(current.Live[0]) + "  ·  Acceleration " + Assist(current.Live[1], current.Live[2]) +
@@ -506,6 +575,7 @@ namespace NagaDesk
             Button("ReadBinding").IsEnabled = ready;
             Button("ProbeV2").IsEnabled = ready;
             Button("ReadPower").IsEnabled = ready;
+            Button("InspectUsb").IsEnabled = idle;
             Button("KeyPad").IsEnabled = input != null;
             Combo("TraceAction").IsEnabled = traceTask == null;
             Combo("TraceLength").IsEnabled = traceTask == null && Tag("TraceAction") != "probe";
@@ -705,6 +775,50 @@ namespace NagaDesk
             text.Foreground = error ? ErrorColor : Ink;
         }
 
+        private string OfflineLink()
+        {
+            if (usb != null &&
+                usb.Paths.Any(path => path.Connection == "receiver" && path.Reply == "unavailable") &&
+                (String.IsNullOrEmpty(SelectedConnection) || SelectedConnection == "receiver"))
+                return "Receiver present · no reply";
+            return SelectedConnection == "wired" ? "Wired USB unavailable" : "No mouse data";
+        }
+
+        private static string UsbDeviceLocation(UsbDevice device)
+        {
+            string location = device.Port ?? "USB port unknown";
+            return device.Code.HasValue && device.Code != 0 ? location + ", Code " + device.Code : location;
+        }
+
+        private static string SummarizeUsbPath(UsbPath path)
+        {
+            string friendly = path.Connection == "wired" ? "Wired 00E7" : "Receiver 00E8";
+            string detection = path.Devices == null ? "Windows detection unknown" : path.Devices.Length == 0
+                ? "not detected by Windows" : String.Join("; ", path.Devices.Select(UsbDeviceLocation));
+            string hid = path.HidCount == 0 ? "no HID control" : path.HidCount == 1 ? "HID control present"
+                : path.HidCount.HasValue ? path.HidCount + " HID controls" : "HID detection unknown";
+            string reply = path.Reply == "responsive" ? " · mouse replied" : path.Reply == "unavailable"
+                ? " · settings probe did not answer (" + path.Detail + ")" : "";
+            return friendly + " · " + detection + " · " + hid + reply;
+        }
+
+        private void ShowUsb(UsbInventory inventory)
+        {
+            usb = inventory;
+            var rows = inventory.Paths.Select(SummarizeUsbPath).ToList();
+            foreach (UsbDevice device in inventory.Unknown)
+                rows.Add("Unidentified USB device · " + UsbDeviceLocation(device));
+            if (!String.IsNullOrEmpty(inventory.Error))
+                rows.Add(inventory.Error);
+            Text("UsbStatus").Text = String.Join(Environment.NewLine, rows);
+            string logText = String.Join(" | ", rows);
+            if (logText != previousUsb)
+            {
+                Log("USB", logText);
+                previousUsb = logText;
+            }
+        }
+
         internal static string WheelName(int mode) { return mode >= 0 && mode < Wheels.Length ? Wheels[mode] : "Unknown"; }
         internal static string Assist(int toggle, int level) { return (toggle == 1 ? "On" : (toggle == 0 ? "Off" : "Unknown")) + " / " + level; }
         internal static string CycleName(int mask)
@@ -754,7 +868,7 @@ namespace NagaDesk
             return escaped.Append('\\', 2 * slashes).Append('"').ToString();
         }
 
-        internal void ConfigureSmoke(string directory)
+        internal void ConfigureSmoke(string directory, bool usbOnly)
         {
             smoke = true;
             Window.ShowActivated = false;
@@ -764,8 +878,11 @@ namespace NagaDesk
             {
                 try
                 {
+                    await RunDevice("usb", null, null, false);
+                    if (usb == null || usb.Paths.Length != 2 || !Text("UsbStatus").Text.Contains("Wired 00E7"))
+                        throw new InvalidOperationException("Missing Windows USB path inventory.");
                     await RunDevice("snapshot", null, null, false);
-                    if (current == null || profiles.Length == 0)
+                    if (!usbOnly && (current == null || profiles.Length == 0))
                         throw new InvalidOperationException(lastError ?? "Missing connected device and profile inventory.");
                     if (!RawMouse.Decode(0x0403, -120).SequenceEqual(new[] { "Left down", "Left up", "Vertical wheel -120" }))
                         throw new InvalidOperationException("Raw input flags were decoded incorrectly.");
@@ -775,15 +892,18 @@ namespace NagaDesk
                     ToggleInput();
                     if (input != null)
                         throw new InvalidOperationException("Failed to stop the mouse input test.");
-                    await RunDevice("binding", 0x40, null, false);
-                    if (!Text("BindingInfo").Text.Contains("Live"))
-                        throw new InvalidOperationException("Missing live binding.");
-                    await RunDevice("v2", null, null, false);
-                    if (!activity.Any(line => line.Contains("V2 wheel list")))
-                        throw new InvalidOperationException("Missing V2 probe result.");
-                    await RunDevice("power", null, null, false);
-                    if (!activity.Any(line => line.Contains("[Power]")))
-                        throw new InvalidOperationException("Missing battery and idle timer readback.");
+                    if (!usbOnly)
+                    {
+                        await RunDevice("binding", 0x40, null, false);
+                        if (!Text("BindingInfo").Text.Contains("Live"))
+                            throw new InvalidOperationException("Missing live binding.");
+                        await RunDevice("v2", null, null, false);
+                        if (!activity.Any(line => line.Contains("V2 wheel list")))
+                            throw new InvalidOperationException("Missing V2 probe result.");
+                        await RunDevice("power", null, null, false);
+                        if (!activity.Any(line => line.Contains("[Power]")))
+                            throw new InvalidOperationException("Missing battery and idle timer readback.");
+                    }
                     var tab = Find<TabControl>("Tabs");
                     var visual = (FrameworkElement)Window.Content;
                     for (int i = 0; i < tab.Items.Count; i++)
@@ -797,7 +917,9 @@ namespace NagaDesk
                         using (var stream = File.Create(Path.Combine(directory, "tab-" + i + ".png")))
                             encoder.Save(stream);
                     }
-                    File.WriteAllText(Path.Combine(directory, "passed.txt"), "GUI loaded all tabs, registered raw input, and read wheel, profiles, bindings, V2 probe, and power data.");
+                    File.WriteAllText(Path.Combine(directory, "passed.txt"), usbOnly
+                        ? "GUI displayed and logged both USB paths, including any disconnected state."
+                        : "GUI loaded all tabs, registered raw input, and read USB, wheel, profiles, bindings, V2 probe, and power data.");
                     Application.Current.Shutdown(0);
                 }
                 catch (Exception error)
