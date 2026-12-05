@@ -4,7 +4,7 @@
 
 An initial attempt to launch Synapse and capture traffic ended in application dialogs. It yielded no usable packets. An elevated PowerShell run of the original script later produced a 20-second USB-UCX trace. Windows decoded 17,064 events across 87 buffers and reported zero dropped events. The USB device on the receiver's port had 2,999 bulk or interrupt submissions and 2,999 completions. The trace contained no decoded control transfer events with wheel settings and no matching checksum-valid wheel reports in the raw trace.
 
-The updated script adds USB xHCI and hub providers, covers the separate USB 2 host stack, and writes timestamped action markers. Its calibration action sends known HID feature-report reads. The updated script passed PowerShell parsing and the unelevated error-path check. An elevated calibration or targeted reconnect capture remains to be collected.
+The updated script adds USB xHCI and hub providers, covers the separate USB 2 host stack, and writes timestamped action markers. Its calibration action sends known HID feature-report reads. An elevated calibration on December 5 captured 11 SET_FEATURE and 22 GET_FEATURE completions for the receiver's interface 3. It exposed transfer headers without the 90-byte report bodies. A successful USB SET_FEATURE completion alone does not identify the Razer command, since both reads and writes begin with a SET_FEATURE.
 
 In Naga Desk, use the **USB trace** tab to choose an action and start the capture. Windows prompts for administrator permission. The app pauses hardware polling during the capture and offers an early stop for timed captures. Use **Open capture folder** to see the local ETL and text markers under `%LOCALAPPDATA%\Naga Desk\Captures`.
 
@@ -62,3 +62,35 @@ tracerpt $trace.FullName -o $xml -of XML -lr
 Filter by the Naga's USB address or device handle and look for feature-report transfers during the marked interval. Compare report IDs and arguments with the [protocol table](naga-v3-pro.md#protocol-reference). USB traces and decoded XML can include input traffic and identifiers from connected devices. Publish the relevant command bytes and sanitized observations after reviewing them locally.
 
 [Microsoft USB event tracing and capture instructions](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/how-to-capture-a-usb-event-trace).
+
+### Summarize feature transfers
+
+The XML decoder summarizes USB HID feature transfer headers for the UCX port path you provide. It omits device instance IDs, packet payloads, and raw trace contents from its output. A port chain such as `5` is the UCX topology from the Windows location path. A port behind a hub uses a dotted chain such as `6.2`.
+
+```powershell
+python .\summarize_naga_usb.py $xml --port 5
+```
+
+This decoder uses device rundown to map a port to an event handle. A device that arrives after rundown can use a new handle with no matching entry in this decoder. Compare the reported handle count with a separate Plug and Play timeline before treating the counts as complete.
+
+For a Windows-initiated receiver restart, the capture script also supports `-Action reconnect -Connection receiver -RestartReceiver`. This uses Windows Plug and Play to request a restart of the single attached Naga V3 Pro receiver. A restart that returns `3010` is deferred until reboot. The script records that outcome without rebooting.
+
+## December 5 Synapse tests
+
+| Stage | Transport | Device mode | Onboard slot | Live binding for 12-button plate button 1 |
+| --- | --- | --- | --- | --- |
+| Before launching Synapse | Receiver | Normal | 2 | Right Arrow |
+| After launching Synapse through the installed shortcut | Receiver | Driver | 1 | Keyboard `1` |
+| After the 60-second receiver capture | Receiver | Driver | 1 | Keyboard `1` |
+| After wired enumeration, with Synapse still running | Wired | Driver | 1 | Keyboard `1` |
+| After the captured physical cable reconnect | Wired | Driver | 1 | Keyboard `1` |
+
+Slot 2 still reported its stored Right Arrow assignment throughout. The startup transition changed the active slot and live assignment. Prior manual tests established that switching into Driver mode can itself select slot 1. Since the startup USB command bodies were not captured, this run cannot determine whether Synapse also sent a separate slot-selection command. Stored and live binding reads are also distinct from the Windows keyboard event.
+
+The 60-second receiver capture recorded 1,648 SET_FEATURE and 768 GET_FEATURE completions at the selected receiver port, without configuration payloads. The receiver's Windows arrival state remained unchanged. The separate 9-second Windows restart attempt captured 47 SET_FEATURE and 25 GET_FEATURE completions before Windows returned `3010`. No reboot was performed.
+
+Wired USB later enumerated successfully as `1532:00E7`, and the mouse answered feature requests even with the 2.4 GHz receiver plugged in. Synapse logged timeouts for its device-profile polling-period calls around wired arrival. The timestamps do not establish which later operation restored responsiveness. Direct wired tests then confirmed DPI-table, polling-rate, and idle-timer reads and writes.
+
+The physical cable trace ran from 11:28:37 to 11:29:24 Phoenix time. Windows recorded wired removal at 11:29:04 and reappearance at 11:29:13. The 2.4 GHz receiver stayed present. The cable path later answered the probe and reported the same mode, selected slot, wheel values, and saved/live button assignments as before removal.
+
+Windows decoded 44,163 events and reported no dropped events. The header decoder found 653 SET_FEATURE and 72 GET_FEATURE completions on the one wired handle linked by rundown to the `3.2` port path. The handle count limits this subset, especially after re-enumeration. The trace contained no payload events for that subset and a raw scan found no checksum-valid bodies for the sampled wheel and profile commands. The physical reconnect is established. The exact Synapse command sequence still needs report-level capture.

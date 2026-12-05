@@ -10,6 +10,7 @@ The light-mode Windows desktop app shows the current USB transport, onboard slot
 - **Onboard profiles** lists the stored names and wheel values read from the mouse. You can switch the slot and toggle Driver mode independently.
 - **Diagnostics** records mouse button down/up and wheel deltas during a test, compares a button assignment across banks, and displays hardware and command readback in a local activity log. **Inspect USB** shows which paths Windows detects even when the mouse is unavailable. **Power & wake** reads battery, charging state, and the configured idle timer. Pause monitoring for an idle or wake test.
 - **USB trace** runs the capture script with administrator permission and shows the resulting local files. You can stop a timed capture early.
+- **Performance** reads and edits the active onboard slot's DPI table, including separate horizontal and vertical values. It also reads and sets the supported standard USB polling rates and the power-saving idle timer.
 
 Extract the portable build to a local folder and run `NagaDesk.exe`. Keep the files in the extracted folder together.
 
@@ -55,10 +56,11 @@ python .\naga_scroll_probe.py --set-profile 2
 - Acceleration and Smart-Reel each have an `on`/`off` toggle and five levels from `0` (Low) to `4` (High), with `2` as Medium. Level changes preserve the toggle. Acceleration applies to Free-Spin. Smart-Reel controls how readily the wheel switches automatically.
 - Wheel changes target the selected onboard slot by default. Add `--live` to change an acceleration or Smart-Reel toggle or level in the live bank and verify the selected stored value stayed the same.
 
-The receiver path passed hardware testing on Windows 10. Wired validation, reconnect tracing with Synapse, and V2-style custom haptics remain open.
+The receiver and direct wired paths passed hardware readback on Windows 10. Wired performance writes and restoration were also verified. Synapse reconnect and V2-style custom haptics evidence is tracked in the research notes.
 
 - [Findings, protocol, and test history](docs/naga-v3-pro.md)
 - [Coverage audit and remaining checks](docs/naga-v3-pro.md#coverage-audit)
 - [USB capture and reconnect procedure](docs/usb-capture.md)
+- [Driver, middleware, and firmware inventory](docs/binaries.md)
 
 The first Git commit preserves the original probe and capture script.

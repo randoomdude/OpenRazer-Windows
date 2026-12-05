@@ -11,6 +11,7 @@ from ctypes import wintypes as w
 from uuid import UUID
 
 import naga_scroll_probe as naga
+import naga_performance as performance
 
 
 class DeviceProperty(c.Structure):
@@ -191,10 +192,12 @@ def power_details(handle):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "snapshot", "wheel", "mode", "profile", "binding", "v2", "power", "usb"))
+    writes = ("wheel", "mode", "profile", "set-dpi", "set-poll", "set-idle")
+    parser.add_argument("action", choices=("status", "snapshot", "binding", "v2", "power", "usb", "performance", *writes))
     parser.add_argument("--connection", choices=("wired", "receiver"))
     parser.add_argument("--index", type=int, choices=range(len(naga.WHEEL_SETTINGS)))
     parser.add_argument("--value", type=int)
+    parser.add_argument("--stages", help="Comma-separated ID:X:Y DPI stages for set-dpi.")
     parser.add_argument("--expected-mode", type=int)
     parser.add_argument("--expected-slot", type=int)
     parser.add_argument("--live", action="store_true")
@@ -206,7 +209,7 @@ def main():
         print(json.dumps({"Usb": usb}))
         return
     try:
-        mutation = action in ("wheel", "mode", "profile")
+        mutation = action in writes
         if mutation and args.connection is None:
             raise RuntimeError("Choose the USB path before changing mouse settings.")
         with responding_device(usb, args.connection) as (handle, connection, state), redirect_stdout(message):
@@ -227,7 +230,26 @@ def main():
                 naga.change_state(handle, mode=args.value)
             elif action == "profile":
                 naga.change_state(handle, profile=args.value)
-            result = snapshot(handle, connection, action == "snapshot" or mutation, None if mutation else state)
+            elif action == "set-dpi":
+                try:
+                    stages = []
+                    for row in (args.stages or "").split(","):
+                        stage_id, x, y = (int(value) for value in row.split(":"))
+                        stages.append({"Id": stage_id, "X": x, "Y": y})
+                except ValueError as exc:
+                    raise RuntimeError("Provide DPI stages as ID:X:Y entries.") from exc
+                print(performance.set_stages(handle, state[1], args.value, stages))
+            elif action == "set-poll":
+                print(performance.set_polling(handle, args.value))
+            elif action == "set-idle":
+                print(performance.set_idle(handle, args.value))
+            settings = action in ("performance", "set-dpi", "set-poll", "set-idle")
+            result = snapshot(handle, connection, action == "snapshot" or (mutation and not settings),
+                              None if mutation else state)
+            if mutation and (result["Mode"], result["Slot"]) != state and settings:
+                raise RuntimeError("The selected mode or slot changed during the operation. Refresh before trying again.")
+            if settings:
+                result["Performance"] = performance.read_performance(handle, result["Slot"])
             if action == "binding":
                 if args.value is None or not 1 <= args.value <= 255:
                     raise RuntimeError("Enter a button ID between 1 and 255.")

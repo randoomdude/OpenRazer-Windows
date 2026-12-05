@@ -51,6 +51,30 @@ namespace NagaDesk
         public int? IdleSeconds { get; set; }
     }
 
+    public sealed class DpiStage
+    {
+        public int Id { get; set; }
+        public int X { get; set; }
+        public int Y { get; set; }
+        public override string ToString() { return "Stage " + Id; }
+    }
+
+    public sealed class PerformanceTable
+    {
+        public int Active { get; set; }
+        public DpiStage[] Stages { get; set; }
+    }
+
+    public sealed class PerformanceDetails
+    {
+        public int LiveX { get; set; }
+        public int LiveY { get; set; }
+        public PerformanceTable Table { get; set; }
+        public int? PollingHz { get; set; }
+        public int PollingCode { get; set; }
+        public int IdleSeconds { get; set; }
+    }
+
     public sealed class UsbDevice
     {
         public int? Code { get; set; }
@@ -85,6 +109,7 @@ namespace NagaDesk
         public int? Maximum { get; set; }
         public BindingRow[] Bindings { get; set; }
         public PowerDetails Power { get; set; }
+        public PerformanceDetails Performance { get; set; }
         public UsbInventory Usb { get; set; }
     }
 
@@ -141,6 +166,7 @@ namespace NagaDesk
         private readonly DispatcherTimer traceTimer;
         private readonly ObservableCollection<string> activity = new ObservableCollection<string>();
         private readonly ObservableCollection<string> captures = new ObservableCollection<string>();
+        private readonly ObservableCollection<DpiStage> dpiStages = new ObservableCollection<DpiStage>();
         private readonly Button[] modeButtons;
         private readonly CheckBox[] cycleButtons;
         private DeviceReply current;
@@ -154,6 +180,8 @@ namespace NagaDesk
         private UsbInventory usb;
         private UsbInventory reconnectBefore;
         private UsbInventory reconnectUnplugged;
+        private int? performanceSlot;
+        private string performanceConnection;
         private string lastError;
         private RawMouse input;
         private int inputEvents;
@@ -178,6 +206,8 @@ namespace NagaDesk
             List("TraceHistory").ItemsSource = captures;
             Combo("AccelerationLevel").ItemsSource = Levels;
             Combo("SmartLevel").ItemsSource = Levels;
+            Combo("ActiveDpiStage").ItemsSource = dpiStages;
+            Grid("DpiStages").ItemsSource = dpiStages;
             Check("PollToggle").IsChecked = true;
             timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             timer.Tick += async delegate
@@ -297,6 +327,27 @@ namespace NagaDesk
             {
                 CompleteReconnectTest("Reconnect test canceled.");
             };
+            Button("ReadPerformance").Click += async delegate { await RunDevice("performance", null, null, false); };
+            Button("AddStage").Click += delegate { AddDpiStage(); };
+            Button("RemoveStage").Click += delegate { RemoveDpiStage(); };
+            Button("SaveStages").Click += async delegate { await SaveDpiStages(); };
+            Button("SavePoll").Click += async delegate
+            {
+                int rate;
+                if (Int32.TryParse(Tag("PollingRate"), out rate))
+                    await RunDevice("set-poll", rate, null, false);
+                else
+                    SetStatus("Choose a polling rate.", true);
+            };
+            Button("SaveIdle").Click += async delegate
+            {
+                int seconds;
+                if (Int32.TryParse(Find<TextBox>("IdleTime").Text.Trim(), out seconds))
+                    await RunDevice("set-idle", seconds, null, false);
+                else
+                    SetStatus("Enter the idle timer in seconds.", true);
+            };
+            Grid("DpiStages").SelectionChanged += delegate { UpdateControls(); };
             Button("InputButton").Click += delegate { ToggleInput(); };
             Button("KeyPad").Click += delegate
             {
@@ -363,11 +414,11 @@ namespace NagaDesk
             return arguments;
         }
 
-        private async Task RunDevice(string action, int? value, int? index, bool live)
+        private async Task RunDevice(string action, int? value, int? index, bool live, string stages = null)
         {
             if (refreshing || traceTask != null || closed)
                 return;
-            bool mutation = action == "wheel" || action == "mode" || action == "profile";
+            bool mutation = action == "wheel" || action == "mode" || action == "profile" || action.StartsWith("set-", StringComparison.Ordinal);
             if (mutation && current == null)
                 return;
             // A hotplug may change Auto's path between a read and a click.
@@ -378,6 +429,8 @@ namespace NagaDesk
                 arguments.AddRange(new[] { "--value", Number(value.Value) });
             if (index.HasValue)
                 arguments.AddRange(new[] { "--index", Number(index.Value) });
+            if (stages != null)
+                arguments.AddRange(new[] { "--stages", stages });
             if (live)
                 arguments.Add("--live");
             if (mutation)
@@ -429,6 +482,8 @@ namespace NagaDesk
                 }
                 current = result;
                 lastError = null;
+                if (result.Performance != null)
+                    RenderPerformance(result.Performance, action == "performance" || action == "set-dpi");
                 if (result.Bindings != null)
                 {
                     Text("BindingInfo").Text = String.Join(Environment.NewLine, result.Bindings.Select(row =>
@@ -588,6 +643,18 @@ namespace NagaDesk
             Button("ReadBinding").IsEnabled = ready;
             Button("ProbeV2").IsEnabled = ready;
             Button("ReadPower").IsEnabled = ready;
+            bool performanceMatches = current != null && performanceSlot == current.Slot && performanceConnection == current.Connection;
+            bool performanceReady = idle && performanceMatches;
+            Button("ReadPerformance").IsEnabled = ready;
+            Grid("DpiStages").IsEnabled = performanceMatches;
+            Combo("ActiveDpiStage").IsEnabled = performanceMatches;
+            if (performanceSlot.HasValue && !performanceMatches)
+                Text("DpiSummary").Text = "Read settings again for the current USB connection and slot.";
+            Button("SaveStages").IsEnabled = performanceReady;
+            Button("AddStage").IsEnabled = performanceReady && dpiStages.Count < 5;
+            Button("RemoveStage").IsEnabled = performanceReady && dpiStages.Count > 1 && Grid("DpiStages").SelectedItem is DpiStage;
+            Button("SavePoll").IsEnabled = performanceReady;
+            Button("SaveIdle").IsEnabled = performanceReady;
             Button("InspectUsb").IsEnabled = idle;
             Button("ReconnectButton").IsEnabled = idle;
             Button("CancelReconnect").IsEnabled = idle;
@@ -596,6 +663,69 @@ namespace NagaDesk
             Combo("TraceLength").IsEnabled = traceTask == null && Tag("TraceAction") != "probe";
             Button("TraceButton").IsEnabled = idle;
             Button("StopTrace").IsEnabled = traceTask != null && !stopping && Tag("TraceAction") != "probe";
+        }
+
+        private void RenderPerformance(PerformanceDetails details, bool loadDpi)
+        {
+            if (loadDpi)
+            {
+                performanceSlot = current.Slot;
+                performanceConnection = current.Connection;
+                dpiStages.Clear();
+                foreach (DpiStage row in details.Table.Stages)
+                    dpiStages.Add(row);
+                Combo("ActiveDpiStage").SelectedItem = dpiStages.FirstOrDefault(row => row.Id == details.Table.Active);
+                Grid("DpiStages").SelectedIndex = 0;
+            }
+            Text("DpiSummary").Text = "Slot " + current.Slot + "  ·  Live " + details.LiveX + " × " + details.LiveY + " DPI";
+            Text("PollSummary").Text = details.PollingHz.HasValue
+                ? "Configured rate " + details.PollingHz.Value.ToString("N0") + " Hz"
+                : "Device code 0x" + details.PollingCode.ToString("X2") + " is outside the editor's standard rates.";
+            Combo("PollingRate").SelectedItem = Combo("PollingRate").Items.Cast<ComboBoxItem>()
+                .FirstOrDefault(item => details.PollingHz.HasValue && (string)item.Tag == Number(details.PollingHz.Value));
+            Find<TextBox>("IdleTime").Text = Number(details.IdleSeconds);
+        }
+
+        private void AddDpiStage()
+        {
+            if (dpiStages.Count >= 5)
+                return;
+            int id = Enumerable.Range(1, 5).First(value => dpiStages.All(row => row.Id != value));
+            DpiStage active = Combo("ActiveDpiStage").SelectedItem as DpiStage;
+            var stage = new DpiStage { Id = id, X = active == null ? 1600 : active.X, Y = active == null ? 1600 : active.Y };
+            dpiStages.Add(stage);
+            Grid("DpiStages").SelectedItem = stage;
+            UpdateControls();
+        }
+
+        private void RemoveDpiStage()
+        {
+            var currentRow = Grid("DpiStages").SelectedItem as DpiStage;
+            if (currentRow == null || dpiStages.Count <= 1)
+                return;
+            dpiStages.Remove(currentRow);
+            if (Combo("ActiveDpiStage").SelectedItem == null)
+                Combo("ActiveDpiStage").SelectedIndex = 0;
+            Grid("DpiStages").SelectedIndex = 0;
+            UpdateControls();
+        }
+
+        private async Task SaveDpiStages()
+        {
+            var table = Grid("DpiStages");
+            if (!table.CommitEdit(DataGridEditingUnit.Cell, true) || !table.CommitEdit(DataGridEditingUnit.Row, true))
+            {
+                SetStatus("Finish or correct the current DPI edit.", true);
+                return;
+            }
+            var active = Combo("ActiveDpiStage").SelectedItem as DpiStage;
+            if (active == null)
+            {
+                SetStatus("Choose an active DPI stage.", true);
+                return;
+            }
+            string encoded = String.Join(",", dpiStages.Select(row => Number(row.Id) + ":" + Number(row.X) + ":" + Number(row.Y)));
+            await RunDevice("set-dpi", active.Id, null, false, encoded);
         }
 
         private void ToggleInput()
@@ -1038,6 +1168,9 @@ namespace NagaDesk
                         await RunDevice("power", null, null, false);
                         if (!activity.Any(line => line.Contains("[Power]")))
                             throw new InvalidOperationException("Missing battery and idle timer readback.");
+                        await RunDevice("performance", null, null, false);
+                        if (dpiStages.Count == 0 || !performanceSlot.HasValue || !Text("DpiSummary").Text.Contains("DPI"))
+                            throw new InvalidOperationException("Missing DPI, polling, and idle readback.");
                     }
                     var tab = Find<TabControl>("Tabs");
                     var visual = (FrameworkElement)Window.Content;
@@ -1054,7 +1187,7 @@ namespace NagaDesk
                     }
                     File.WriteAllText(Path.Combine(directory, "passed.txt"), usbOnly
                         ? "GUI logged both USB paths, completed the three-step reconnect workflow, and passed the simulated transition cases."
-                        : "GUI loaded all tabs, registered raw input, and read USB, wheel, profiles, bindings, V2 probe, and power data.");
+                        : "GUI loaded all tabs, registered raw input, and read USB, wheel, profiles, bindings, V2 probe, power, and performance data.");
                     Application.Current.Shutdown(0);
                 }
                 catch (Exception error)

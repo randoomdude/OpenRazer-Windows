@@ -36,7 +36,7 @@ if ($LASTEXITCODE -ne 0) {
     throw 'The desktop application did not compile.'
 }
 
-foreach ($file in 'naga_scroll_probe.py', 'naga_gui_backend.py', 'capture_naga_usb.ps1') {
+foreach ($file in 'naga_scroll_probe.py', 'naga_gui_backend.py', 'naga_performance.py', 'capture_naga_usb.ps1') {
     Copy-Item -LiteralPath (Join-Path $repo $file) -Destination $destinationPath -Force
 }
 

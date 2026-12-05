@@ -10,7 +10,7 @@ OpenRazer provides Linux drivers and protocol references. The Windows utility in
 
 ## Coverage audit
 
-**December 5, 2026.** The initial wheel and profile investigation has **11 verified checks out of 18 (61%)**. Each check counts once and a pass requires evidence from the Windows test mouse. This score tracks completed checks. It carries no estimate of remaining hours, proprietary code coverage, or the total Naga V3 Pro feature set.
+**December 5, 2026.** The initial wheel and profile investigation has **12 verified checks out of 18 (67%)**. The new pass covers wired enumeration, readback, and unchanged values after a physical reconnect with Synapse running. Each check counts once and a pass requires evidence from the Windows test mouse. This score tracks completed checks. It carries no estimate of remaining hours, proprietary code coverage, or the total Naga V3 Pro feature set.
 
 | # | Check | Status |
 | --- | --- | --- |
@@ -28,10 +28,10 @@ OpenRazer provides Linux drivers and protocol references. The Windows utility in
 | 12 | Measure actual scroll deltas and where Smart-Reel changes the wheel's behavior | Open. Setting values were verified. |
 | 13 | Establish whether the V3 supports V2-style adjustable detent counts, tension, or custom force curves | Open. Targeted reads returned no usable curve data. |
 | 14 | Verify the actual Windows key events from the same remapped button in both Normal and Driver mode | Open. Stored and live bindings were read back. |
-| 15 | Verify wired USB enumeration, readback, and settings persistence on this PC | Open. Windows never presented `00E7` during the local tests. |
+| 15 | Verify wired USB enumeration, readback, and settings persistence across a cable reconnect on this PC | Verified with Synapse running. Windows recorded cable removal and reappearance. The slot, mode, wheel settings, and selected button readback matched before and after. Row 17 and the firmware-only cold-boot check in row 16 remain open. |
 | 16 | Verify slot and mode behavior after wireless sleep/wake and a cold power cycle | Open. The Synapse log shows one resume failure with a later successful attempt. |
 | 17 | Verify a saved slot and its effective remap after moving the mouse to a second PC | Open |
-| 18 | Capture and attribute the commands Synapse sends during a reconnect or resume | Open. The first ETL contained receiver activity but no usable configuration reports. |
+| 18 | Capture and attribute the commands Synapse sends during a reconnect or resume | Partial. Synapse startup changed the live slot and binding. ETW exposed HID feature transfer headers. Command payloads and source attribution remain open. |
 
 Rows 1–6 cover the six wheel setting groups currently implemented in Naga Desk. The readbacks verify the firmware accepted the values on the tested receiver. Row 12 requires measuring the effect on real input, and row 13 is an investigation into a capability Razer documents for the V2 Pro. Keep row 13 separate when measuring parity with the official **V3** feature set.
 
@@ -41,11 +41,11 @@ Rows 1–6 cover the six wheel setting groups currently implemented in Naga Desk
 | --- | --- | --- |
 | Onboard and Synapse profiles | Read and select assigned slots, read available names, inspect live vs. saved values, and change device mode. Slot creation, renaming, deletion, import/export, and full profile content round trips remain unverified. | Tools for other Razer models provide protocol references. Treat their profile write behavior as model-specific. |
 | Buttons, layers, and macros | Button inventory and a known stored/live action readback. The GUI can log mouse input and test keyboard remaps with focus. General remap writes, Hypershift behavior, and macro creation/playback are open locally. | OpenSnek reports validating all three side plates and the physical body buttons on a V3 Pro. |
-| DPI and polling | The audit read 1600 DPI on both axes, active stage ID 1, three configured stages at 1600/1700/1800 DPI, and a configured polling value of 1000 Hz on slot 2 over the receiver. No writes were performed. Naga Desk does not expose these controls yet. | OpenSnek reports DPI writes, independent X/Y DPI, stage control, and standard USB polling on a V3 Pro. |
+| DPI and polling | Receiver and wired reads showed 1600 DPI on both axes and three configured stages at 1600/1700/1800 DPI. Wired writes verified independent X/Y for one inactive stage, expansion from three stages to five, active-stage selection with a new live DPI, and 125/500 Hz readbacks before restoring the original table and 1000 Hz. Naga Desk now exposes these controls. | OpenSnek reports DPI writes, independent X/Y DPI, stage control, and standard USB polling on a V3 Pro. |
 | Sensor tuning | Frame Sync, calibration, and lift-off/landing behavior lack local verification. | Razer documents Frame Sync and related sensor controls. |
-| Power and charging | Receiver battery, charging state, and configured idle timer are readable in the app. Timer writes, low-battery thresholds, and sleep/recovery tests remain open locally. | OpenSnek includes V3 Pro sleep timeout and power reads. Contributors to OpenRazer documented a wireless idle transition out of Driver mode under Linux. It remains a hypothesis to test on this PC. |
-| Lighting and Chroma | Lighting has not been implemented in Naga Desk. | OpenSnek reports three lighting zones and validated built-in effects. Chroma Studio scenes and app integration remain separate work. |
-| Connection and pairing | The 2.4 GHz receiver was tested on Windows. Wired and receiver identities are mapped, with a guided USB reconnect test. Local wired and Bluetooth functional tests, accessory pairing, and high polling through compatible accessories remain open. | OpenSnek reports contributor testing across wired, receiver, and Bluetooth. Secretarybird reports the scroll settings working on a V3 Pro through Mouse Dock Pro. |
+| Power and charging | Battery, charging state, and configured idle timer are readable. A wired write changed the idle timer from 300 to 360 seconds, then restored 300 seconds. Wired low-battery threshold command `07:81` returned raw value `0D`. Threshold writes and sleep/recovery tests remain open locally. | OpenSnek includes V3 Pro sleep timeout and power reads. Contributors to OpenRazer documented a wireless idle transition out of Driver mode under Linux. It remains a hypothesis to test on this PC. |
+| Lighting and Chroma | Wired brightness reads returned raw value `11` for scroll wheel, logo, and the 12-button plate zones. Lighting controls have yet to be implemented in Naga Desk. | OpenSnek reports three lighting zones and validated built-in effects. Chroma Studio scenes and app integration remain separate work. |
+| Connection and pairing | Wired and 2.4 GHz settings readback passed on Windows, including Auto's wired preference when both paths appear. Local Bluetooth validation, accessory pairing, and high polling through compatible accessories remain open. | OpenSnek reports contributor testing across wired, receiver, and Bluetooth. Secretarybird reports the scroll settings working on a V3 Pro through Mouse Dock Pro. |
 | Synapse on the PC | Targeted review of the V3 device's minified JavaScript middleware and local logs. Readable Windows code was written independently around the observed HID commands. | Public implementations provide protocol and behavior references for specific features. Full Synapse game/app linking, Chroma workflows, and account/cloud behavior remain outside this audit. |
 | Razer driver, mouse/receiver firmware, and updater | The installed vendor driver binary was identified by file and version. Driver and firmware internals were not translated into source code. | The public tools above describe behavior through device interfaces. Their code does not establish how much of the vendor binaries is understood. |
 
@@ -55,11 +55,11 @@ The audit uses [Razer's V3 Pro feature list](https://mysupport.razer.com/app/ans
 
 The measurable long-term target is **100% of a declared V3 Pro feature matrix**, with evidence for each supported connection and a known firmware version. For a firmware setting, record the request, response, and effect. For a Synapse workflow, record the visible outcome and whether it survives a reconnect, reboot, or transfer to another PC where relevant. Track local firmware controls, Windows-only workflows, and proprietary services independently.
 
-The source coverage of Razer's driver, mouse and receiver firmware, and Synapse services remains unknown. The protocol work makes selected behavior readable and reproducible without Synapse. A recompilation or source reconstruction of a vendor binary would be a separate baseline. The most informative next checks are a verified wired connection, capture of Synapse taking over during resume or reconnect, and a key-event test with a known onboard remap in both device modes.
+The source coverage of Razer's driver, mouse and receiver firmware, and Synapse services remains unknown. The protocol work makes selected behavior readable and reproducible without Synapse. The [binary inventory](binaries.md) is the separate baseline for vendor components and source reconstruction. Useful remaining checks include Synapse command attribution during resume or reconnect and key events from a known onboard remap in both device modes.
 
 ## Hardware tests from both sessions
 
-All local hardware results below are from Windows 10 on one Naga V3 Pro through its HyperSpeed receiver. Windows enumerated `1532:00E8` even while the mouse was thought to be connected by cable. The wired product ID is `1532:00E7`. A wired USB or Bluetooth session was outside the verified test set.
+The initial local hardware results below are from Windows 10 on one Naga V3 Pro through its HyperSpeed receiver. Windows enumerated `1532:00E8` even while the mouse was thought to be connected by cable. Later tests established a direct wired connection as `1532:00E7`. Local Bluetooth behavior remains outside the verified set.
 
 | Test | Observed result |
 | --- | --- |
@@ -109,6 +109,10 @@ All IDs below are hexadecimal.
 | Wheel-button cycle | `15` | `8B` | `0B` | Enabled-mode mask. `01` Tactile, `02` Free-Spin, `04` Precision Tactile. `07` enables all three. |
 | Button inventory | `02` | `84` | | Count followed by button IDs. |
 | Button assignment | `02` | `8C` | | Bank, button ID, layer, and a function block. This utility only reads assignments. |
+| Current DPI | `04` | `85` | | Live bank and big-endian horizontal and vertical DPI. |
+| DPI stages | `04` | `86` | `06` | Bank, active stage ID, count, and seven-byte records containing stage ID and independent X/Y values. |
+| Standard USB polling | `00` | `85` | `05` | Codes `01`, `02`, and `08` denote the editor's 1000, 500, and 125 Hz settings. This field is the configured rate. |
+| Power-saving idle time | `07` | `83` | `03` | Big-endian seconds. |
 | V2 wheel-profile list | `15` | `87` | | Read-only diagnostic using the V2 nine-byte format. |
 
 Wheel arguments use `[bank, value]`, with bank `00` for live settings or the assigned profile ID for saved settings. Verify wheel mode after it has time to settle. A reply can acknowledge a request before the mechanism finishes moving. The older mode read `02:94` returned `05` (unsupported) on the tested V3. The V3 mode command, sliders, and button-cycle mask were cross-checked against Synapse code or logs and independent implementations. [OpenRazer V3 mode work](https://github.com/openrazer/openrazer/pull/2904), [OpenRazer V2 force curve work](https://github.com/openrazer/openrazer/pull/2956), [OpenSynapse report and profile reference](https://github.com/khaosdoctor/opensynapse/blob/main/PROTOCOL.md), [Secretarybird HyperScroll hardware work](https://github.com/infinityInfinite/secbird/pull/62), [OpenSnek receiver and button captures](https://github.com/gh123man/OpenSnek/tree/main/captures/usb/2026-10-17-naga-v3-pro).

@@ -433,6 +433,62 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
+            <TabItem Header="Performance">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="1.5*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button x:Name="ReadPerformance" Content="Read settings" DockPanel.Dock="Right" Margin="10,0,0,0"/>
+                                    <StackPanel>
+                                        <TextBlock Text="DPI stages" Style="{StaticResource Heading}"/>
+                                        <TextBlock x:Name="DpiSummary" Text="Read the selected slot to edit its DPI table." Style="{StaticResource Hint}"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <DataGrid x:Name="DpiStages" AutomationProperties.Name="DPI stages" IsReadOnly="False" SelectionMode="Single"
+                                          CanUserSortColumns="False" Margin="0,14,0,12">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Stage ID" IsReadOnly="True" Binding="{Binding Id}" Width="90" MinWidth="90"/>
+                                        <DataGridTextColumn Header="Horizontal DPI" Binding="{Binding X, UpdateSourceTrigger=LostFocus}" Width="*" MinWidth="135"/>
+                                        <DataGridTextColumn Header="Vertical DPI" Binding="{Binding Y, UpdateSourceTrigger=LostFocus}" Width="*" MinWidth="135"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <WrapPanel Margin="0,0,0,12">
+                                    <Button x:Name="AddStage" Content="Add stage" Margin="0,0,8,5"/>
+                                    <Button x:Name="RemoveStage" Content="Remove stage" Margin="0,0,8,5"/>
+                                </WrapPanel>
+                                <TextBlock Text="Active stage" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                <ComboBox x:Name="ActiveDpiStage" AutomationProperties.Name="Active DPI stage" Width="156" HorizontalAlignment="Left"/>
+                                <TextBlock Text="Double-click a DPI value to edit it. Each axis supports 100–50,000 DPI." Style="{StaticResource Hint}" Margin="0,10,0,12"/>
+                                <Button x:Name="SaveStages" Content="Apply DPI table" Style="{StaticResource Primary}" HorizontalAlignment="Left"/>
+                            </StackPanel>
+                        </Border>
+                        <StackPanel Grid.Column="2">
+                            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="USB polling rate" Style="{StaticResource Heading}"/>
+                                    <TextBlock x:Name="PollSummary" Text="Standard USB rates supported by this editor." Style="{StaticResource Hint}" Margin="0,0,0,11"/>
+                                    <ComboBox x:Name="PollingRate" AutomationProperties.Name="USB polling rate" Margin="0,0,0,10">
+                                        <ComboBoxItem Content="125 Hz" Tag="125"/>
+                                        <ComboBoxItem Content="500 Hz" Tag="500"/>
+                                        <ComboBoxItem Content="1,000 Hz" Tag="1000"/>
+                                    </ComboBox>
+                                    <Button x:Name="SavePoll" Content="Apply polling rate" HorizontalAlignment="Left"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Idle timer" Style="{StaticResource Heading}"/>
+                                    <TextBlock Text="Seconds before the mouse enters power saving. Range 60–900." Style="{StaticResource Hint}" Margin="0,0,0,11"/>
+                                    <TextBox x:Name="IdleTime" AutomationProperties.Name="Idle timer in seconds" Width="100" Padding="8" HorizontalAlignment="Left" Margin="0,0,0,10"/>
+                                    <Button x:Name="SaveIdle" Content="Apply idle timer" HorizontalAlignment="Left"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
+            </TabItem>
         </TabControl>
         <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="1,10,1,0">
             <Grid>

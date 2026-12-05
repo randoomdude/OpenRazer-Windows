@@ -2,7 +2,7 @@ param(
     [ValidateSet('probe', 'acceleration-level', 'smart-reel-level', 'wheel-cycle', 'reconnect')]
     [string]$Action = 'probe',
 
-    [ValidateRange(10, 60)]
+    [ValidateRange(10, 180)]
     [int]$Seconds = 30,
 
     [ValidateSet('wired', 'receiver')]
@@ -13,7 +13,9 @@ param(
     [ValidatePattern('^[0-9a-f]{32}$')]
     [string]$RunId,
 
-    [string]$PythonExecutable = 'python.exe'
+    [string]$PythonExecutable = 'python.exe',
+
+    [switch]$RestartReceiver
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,10 +26,21 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 }
 if ($Action -eq 'probe') {
     $python = (Get-Command $PythonExecutable -CommandType Application).Source
-    $probeArgs = @('-B', (Join-Path $PSScriptRoot 'naga_scroll_probe.py'), '--profiles')
+    $probeArgs = @('-B', (Join-Path $PSScriptRoot 'naga_gui_backend.py'), 'status')
     if ($Connection) {
         $probeArgs += @('--connection', $Connection)
     }
+}
+if ($RestartReceiver) {
+    if ($Action -ne 'reconnect' -or $Connection -ne 'receiver') {
+        throw 'Use -RestartReceiver only with -Action reconnect -Connection receiver.'
+    }
+    $receivers = @(Get-PnpDevice -PresentOnly -Class USB |
+        Where-Object InstanceId -match '^USB\\VID_1532&PID_00E8\\')
+    if ($receivers.Count -ne 1) {
+        throw 'Exactly one Naga V3 Pro receiver must be connected for the Windows device restart.'
+    }
+    $receiverId = $receivers[0].InstanceId
 }
 
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
@@ -76,6 +89,10 @@ try {
         if ($probeExit -ne 0) {
             throw 'The calibration probe failed. Wake the mouse and check the selected connection.'
         }
+        $probeReply = $probeOutput | ConvertFrom-Json
+        if ($probeReply.Error) {
+            throw ('The calibration probe failed. ' + $probeReply.Error)
+        }
         Start-Sleep -Seconds 1
     } else {
         $instructions = @{
@@ -84,14 +101,26 @@ try {
             'wheel-cycle' = 'In Synapse, toggle one inactive wheel mode in the wheel button cycle, wait two seconds, then restore it.'
             'reconnect' = 'With Synapse open, connect or reconnect the mouse by USB during the trace.'
         }
-        Write-Marker "$Seconds seconds. $($instructions[$Action])"
-        if ($stopFile) {
-            $wait = [Diagnostics.Stopwatch]::StartNew()
-            while ($wait.Elapsed.TotalSeconds -lt $Seconds -and -not (Test-Path -LiteralPath $stopFile -PathType Leaf)) {
-                Start-Sleep -Milliseconds 250
+        $wait = [Diagnostics.Stopwatch]::StartNew()
+        if ($RestartReceiver) {
+            Write-Marker "$Seconds seconds. Windows will restart the Naga receiver during this capture."
+            Start-Sleep -Seconds 2
+            Write-Marker 'Requesting a Windows device restart for receiver VID_1532 PID_00E8.'
+            $restartOutput = & pnputil.exe /restart-device $receiverId
+            $restartExit = $LASTEXITCODE
+            Add-Content -LiteralPath $markers -Value $restartOutput -Encoding UTF8
+            Write-Marker "Windows device restart exit code $restartExit."
+            if ($restartExit -ne 0) {
+                throw 'Windows did not complete the receiver restart.'
             }
         } else {
-            Start-Sleep -Seconds $Seconds
+            Write-Marker "$Seconds seconds. $($instructions[$Action])"
+        }
+        while ($wait.Elapsed.TotalSeconds -lt $Seconds) {
+            if ($stopFile -and (Test-Path -LiteralPath $stopFile -PathType Leaf)) {
+                break
+            }
+            Start-Sleep -Milliseconds 250
         }
     }
 } catch {
