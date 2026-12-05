@@ -77,13 +77,13 @@ For a Windows-initiated receiver restart, the capture script also supports `-Act
 
 ### Decode feature report bodies from USBPcap
 
-If a PC already has USBPcap installed, use its capture interface for the target root hub and save as classic `.pcap`. Use USB device descriptors or the USBPcap device list to verify the address belongs to `1532:00E7` (wired) or `1532:00E8` (receiver). Check the address again after a USB re-enumeration. Supply each verified bus and address to the offline decoder.
+If a PC already has USBPcap installed, use its capture interface for the target root hub and save as `.pcap` or `.pcapng`. Use USB device descriptors or the USBPcap device list to verify the address belongs to `1532:00E7` (wired) or `1532:00E8` (receiver). Check the address again after a USB re-enumeration. Supply each verified bus and address to the offline decoder.
 
 ```powershell
 python .\decode_naga_usbpcap.py .\local-reconnect.pcap --device 1:4 --device 1:7
 ```
 
-The decoder matches interface 3, feature report ID 0, and 90-byte report bodies. It checks the Razer checksum and prints command IDs, status, and the bytes of the known short configuration fields. It omits other report arguments and ordinary input transfers. The capture file itself can include those transfers and should stay local. The decoder has been checked on generated capture fixtures. A live Windows USBPcap capture is still pending. [USBPcap capture format](https://desowin.org/usbpcap/captureformat.html).
+The decoder matches interface 3 by default, feature report ID 0, and 90-byte report bodies. It checks the Razer checksum and prints command IDs, status, and the bytes of the known short configuration fields. It omits other report arguments and ordinary input transfers. The capture file itself can include those transfers and should stay local. The decoder passed the generated classic pcap fixtures and decoded a public USBPcap pcapng from the V2 Pro, which uses `--interface 0` in that capture. A V3 Pro USBPcap capture on the test PC is still pending. [USBPcap capture format](https://desowin.org/usbpcap/captureformat.html), [Public V2 Pro captures](https://github.com/TimurSl/razer-naga-v2-pro-wireshark-scrollprofiles-dumps).
 
 For command attribution, first calibrate the decoder with a known probe command. In the actual run, close Naga Desk and stop other HID probes. Compare idle and reconnect captures with Synapse exited and with Synapse running. Mark the physical reconnect or wake time independently. USBPcap records traffic on the bus and does not report which Windows process issued a command. Any claim about the source must include the controlled comparison and its limits.
 
