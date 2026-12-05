@@ -58,6 +58,7 @@ python .\naga_scroll_probe.py --set-profile 2
 The receiver path passed hardware testing on Windows 10. Wired validation, reconnect tracing with Synapse, and V2-style custom haptics remain open.
 
 - [Findings, protocol, and test history](docs/naga-v3-pro.md)
+- [Coverage audit and remaining checks](docs/naga-v3-pro.md#coverage-audit)
 - [USB capture and reconnect procedure](docs/usb-capture.md)
 
 The first Git commit preserves the original probe and capture script.

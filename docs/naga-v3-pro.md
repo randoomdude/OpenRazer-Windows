@@ -8,6 +8,55 @@ Razer documents **24 detents per turn** for Tactile and **48 detents per turn** 
 
 OpenRazer provides Linux drivers and protocol references. The Windows utility in this repository speaks to the HID interface through the built-in Windows driver. [OpenRazer](https://github.com/openrazer/openrazer), [V3 Pro development and hardware testing](https://github.com/openrazer/openrazer/pull/2904), [separate Windows OpenRazer port](https://github.com/Ar4ikov/openrazer-win).
 
+## Coverage audit
+
+**December 5, 2026.** The initial wheel and profile investigation has **11 verified checks out of 18 (61%)**. Each check counts once and a pass requires evidence from the Windows test mouse. This score tracks completed checks. It carries no estimate of remaining hours, proprietary code coverage, or the total Naga V3 Pro feature set.
+
+| # | Check | Status |
+| --- | --- | --- |
+| 1 | Select and read back Tactile, Free-Spin, and Precision Tactile | Verified over the receiver |
+| 2 | Edit the modes the physical wheel button can select and restore a skipped mode | Verified over the receiver |
+| 3 | Set and read back the scroll acceleration toggle | Verified over the receiver |
+| 4 | Set and read back all five scroll acceleration levels | Verified over the receiver |
+| 5 | Set and read back the Smart-Reel toggle | Verified over the receiver |
+| 6 | Set and read back all five Smart-Reel threshold levels | Verified over the receiver |
+| 7 | Distinguish live and saved wheel settings, and verify isolated live assist changes | Verified over the receiver |
+| 8 | Read assigned onboard IDs and any available slot names | Verified over the receiver. Slot 1 returned a name-read error. |
+| 9 | Switch assigned profiles and verify the device mode and resulting slot | Verified over the receiver |
+| 10 | Switch Normal and Driver mode and verify the original slot, including firmware fallback | Verified over the receiver |
+| 11 | Read a known thumb button's live and saved assignments across slots | Verified over the receiver |
+| 12 | Measure actual scroll deltas and where Smart-Reel changes the wheel's behavior | Open. Setting values were verified. |
+| 13 | Establish whether the V3 supports V2-style adjustable detent counts, tension, or custom force curves | Open. Targeted reads returned no usable curve data. |
+| 14 | Verify the actual Windows key events from the same remapped button in both Normal and Driver mode | Open. Stored and live bindings were read back. |
+| 15 | Verify wired USB enumeration, readback, and settings persistence on this PC | Open. Windows never presented `00E7` during the local tests. |
+| 16 | Verify slot and mode behavior after wireless sleep/wake and a cold power cycle | Open. The Synapse log shows one resume failure with a later successful attempt. |
+| 17 | Verify a saved slot and its effective remap after moving the mouse to a second PC | Open |
+| 18 | Capture and attribute the commands Synapse sends during a reconnect or resume | Open. The first ETL contained receiver activity but no usable configuration reports. |
+
+Rows 1–6 cover the six wheel setting groups currently implemented in Naga Desk. The readbacks verify the firmware accepted the values on the tested receiver. Row 12 requires measuring the effect on real input, and row 13 is an investigation into a capability Razer documents for the V2 Pro. Keep row 13 separate when measuring parity with the official **V3** feature set.
+
+### Broader feature coverage
+
+| Area | Local coverage | Evidence outside this project |
+| --- | --- | --- |
+| Onboard and Synapse profiles | Read and select assigned slots, read available names, inspect live vs. saved values, and change device mode. Slot creation, renaming, deletion, import/export, and full profile content round trips remain unverified. | Tools for other Razer models provide protocol references. Treat their profile write behavior as model-specific. |
+| Buttons, layers, and macros | Button inventory and a known stored/live action readback. The GUI can log mouse input and test keyboard remaps with focus. General remap writes, Hypershift behavior, and macro creation/playback are open locally. | OpenSnek reports validating all three side plates and the physical body buttons on a V3 Pro. |
+| DPI and polling | The audit read 1600 DPI on both axes, active stage ID 1, three configured stages at 1600/1700/1800 DPI, and a configured polling value of 1000 Hz on slot 2 over the receiver. No writes were performed. Naga Desk does not expose these controls yet. | OpenSnek reports DPI writes, independent X/Y DPI, stage control, and standard USB polling on a V3 Pro. |
+| Sensor tuning | Frame Sync, calibration, and lift-off/landing behavior lack local verification. | Razer documents Frame Sync and related sensor controls. |
+| Power and charging | Receiver battery, charging state, and configured idle timer are readable in the app. Timer writes, low-battery thresholds, and sleep/recovery tests remain open locally. | OpenSnek includes V3 Pro sleep timeout and power reads. Contributors to OpenRazer documented a wireless idle transition out of Driver mode under Linux. It remains a hypothesis to test on this PC. |
+| Lighting and Chroma | Lighting has not been implemented in Naga Desk. | OpenSnek reports three lighting zones and validated built-in effects. Chroma Studio scenes and app integration remain separate work. |
+| Connection and pairing | The 2.4 GHz receiver was tested on Windows. Wired and receiver identities are mapped, with a guided USB reconnect test. Local wired and Bluetooth functional tests, accessory pairing, and high polling through compatible accessories remain open. | OpenSnek reports contributor testing across wired, receiver, and Bluetooth. Secretarybird reports the scroll settings working on a V3 Pro through Mouse Dock Pro. |
+| Synapse on the PC | Targeted review of the V3 device's minified JavaScript middleware and local logs. Readable Windows code was written independently around the observed HID commands. | Public implementations provide protocol and behavior references for specific features. Full Synapse game/app linking, Chroma workflows, and account/cloud behavior remain outside this audit. |
+| Razer driver, mouse/receiver firmware, and updater | The installed vendor driver binary was identified by file and version. Driver and firmware internals were not translated into source code. | The public tools above describe behavior through device interfaces. Their code does not establish how much of the vendor binaries is understood. |
+
+The audit uses [Razer's V3 Pro feature list](https://mysupport.razer.com/app/answers/detail/a_id/21025) and [product page](https://www.razer.com/gaming-mice/razer-naga-v3-pro) as the starting scope. Independent hardware references include [OpenSnek's tested device capabilities](https://github.com/gh123man/OpenSnek/blob/main/docs/DEVICE_SUPPORT.md#naga-v3-pro), its [V3 Pro USB capture and mapping](https://github.com/gh123man/OpenSnek/blob/main/captures/usb/2026-10-17-naga-v3-pro/README.md), [OpenRazer's V3 patch and idle tests](https://github.com/openrazer/openrazer/pull/2904), and [Secretarybird's wheel work](https://github.com/infinityInfinite/secbird/pull/62). Results from other projects and transports do not count as a local pass.
+
+### Measuring full coverage
+
+The measurable long-term target is **100% of a declared V3 Pro feature matrix**, with evidence for each supported connection and a known firmware version. For a firmware setting, record the request, response, and effect. For a Synapse workflow, record the visible outcome and whether it survives a reconnect, reboot, or transfer to another PC where relevant. Track local firmware controls, Windows-only workflows, and proprietary services independently.
+
+The source coverage of Razer's driver, mouse and receiver firmware, and Synapse services remains unknown. The protocol work makes selected behavior readable and reproducible without Synapse. A recompilation or source reconstruction of a vendor binary would be a separate baseline. The most informative next checks are a verified wired connection, capture of Synapse taking over during resume or reconnect, and a key-event test with a known onboard remap in both device modes.
+
 ## Hardware tests from both sessions
 
 All local hardware results below are from Windows 10 on one Naga V3 Pro through its HyperSpeed receiver. Windows enumerated `1532:00E8` even while the mouse was thought to be connected by cable. The wired product ID is `1532:00E7`. A wired USB or Bluetooth session was outside the verified test set.
