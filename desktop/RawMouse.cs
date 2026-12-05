@@ -20,14 +20,16 @@ namespace NagaDesk
 
         private readonly HwndSource window;
         private readonly Action<string> record;
+        private readonly Action<short> recordVerticalWheel;
         private readonly Dictionary<IntPtr, bool> deviceCache = new Dictionary<IntPtr, bool>();
         private IntPtr buffer;
         private bool disposed;
 
-        internal RawMouse(HwndSource window, Action<string> record)
+        internal RawMouse(HwndSource window, Action<string> record, Action<short> recordVerticalWheel)
         {
             this.window = window;
             this.record = record;
+            this.recordVerticalWheel = recordVerticalWheel;
             buffer = Marshal.AllocHGlobal(128);
             try
             {
@@ -58,6 +60,8 @@ namespace NagaDesk
             if (flags == 0 || !IsNaga(Marshal.ReadIntPtr(buffer, 8)))
                 return IntPtr.Zero;
             short delta = Marshal.ReadInt16(buffer, (int)header + 6);
+            if ((flags & 0x0400) != 0)
+                recordVerticalWheel(delta);
             foreach (string item in Decode(flags, delta))
                 record(item);
             return IntPtr.Zero;

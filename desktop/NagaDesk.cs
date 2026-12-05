@@ -185,6 +185,7 @@ namespace NagaDesk
         private string lastError;
         private RawMouse input;
         private int inputEvents;
+        private readonly WheelMeasurement wheelMeasurement = new WheelMeasurement();
         private Task traceTask;
         private string traceId;
         private string traceLabel;
@@ -360,7 +361,8 @@ namespace NagaDesk
                 if (input == null || !Button("KeyPad").IsKeyboardFocused || args.Key == Key.Tab)
                     return;
                 if (!args.IsRepeat)
-                    RecordInput("Focused test key " + (args.Key == Key.System ? args.SystemKey : args.Key));
+                    RecordInput("Focused test key " + (args.Key == Key.System ? args.SystemKey : args.Key) +
+                        (current == null ? "" : " · Last read: " + Describe(current)));
                 args.Handled = true;
             };
             Button("ClearLog").Click += delegate { activity.Clear(); inputEvents = 0; Text("InputCount").Text = "0 input events"; };
@@ -736,18 +738,29 @@ namespace NagaDesk
                 {
                     try { input.Dispose(); }
                     finally { input = null; Button("InputButton").Content = "Start input test"; }
+                    Log("Wheel", wheelMeasurement.Summary());
                     Log("Input", "Input test stopped.");
                 }
                 else
                 {
                     var source = (HwndSource)PresentationSource.FromVisual(Window);
-                    input = new RawMouse(source, RecordInput);
+                    input = new RawMouse(source, RecordInput, RecordVerticalWheel);
+                    wheelMeasurement.Reset();
+                    Text("WheelMeasurement").Text = wheelMeasurement.Summary();
                     Button("InputButton").Content = "Stop input test";
                     Log("Input", "Input test started. Mouse events are filtered to the Naga; key tests require focus.");
+                    if (current != null)
+                        Log("Input", "Last read before trial: " + Describe(current));
                 }
             }
             catch (Exception error) { SetStatus(error.Message, true); }
             finally { UpdateControls(); }
+        }
+
+        private void RecordVerticalWheel(short delta)
+        {
+            wheelMeasurement.Add(delta, Stopwatch.GetTimestamp());
+            Text("WheelMeasurement").Text = wheelMeasurement.Summary();
         }
 
         private void RecordInput(string message)
@@ -1154,6 +1167,15 @@ namespace NagaDesk
                     ToggleInput();
                     if (input == null)
                         throw new InvalidOperationException("Failed to register the raw mouse input test.");
+                    var measurement = new WheelMeasurement();
+                    measurement.Add(120, 0);
+                    measurement.Add(-60, Stopwatch.Frequency / 2);
+                    if (measurement.ReportCount != 2 || measurement.NetDelta != 60 ||
+                        measurement.MinDelta != -60 || measurement.MaxDelta != 120 || measurement.ElapsedMilliseconds != 500)
+                        throw new InvalidOperationException("Wheel measurement did not preserve signed raw deltas.");
+                    measurement.Reset();
+                    if (measurement.ReportCount != 0 || measurement.NetDelta != 0)
+                        throw new InvalidOperationException("Wheel measurement was not reset between trials.");
                     ToggleInput();
                     if (input != null)
                         throw new InvalidOperationException("Failed to stop the mouse input test.");

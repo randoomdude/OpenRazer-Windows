@@ -75,6 +75,18 @@ This decoder uses device rundown to map a port to an event handle. A device that
 
 For a Windows-initiated receiver restart, the capture script also supports `-Action reconnect -Connection receiver -RestartReceiver`. This uses Windows Plug and Play to request a restart of the single attached Naga V3 Pro receiver. A restart that returns `3010` is deferred until reboot. The script records that outcome without rebooting.
 
+### Decode feature report bodies from USBPcap
+
+If a PC already has USBPcap installed, use its capture interface for the target root hub and save as classic `.pcap`. Use USB device descriptors or the USBPcap device list to verify the address belongs to `1532:00E7` (wired) or `1532:00E8` (receiver). Check the address again after a USB re-enumeration. Supply each verified bus and address to the offline decoder.
+
+```powershell
+python .\decode_naga_usbpcap.py .\local-reconnect.pcap --device 1:4 --device 1:7
+```
+
+The decoder matches interface 3, feature report ID 0, and 90-byte report bodies. It checks the Razer checksum and prints command IDs, status, and the bytes of the known short configuration fields. It omits other report arguments and ordinary input transfers. The capture file itself can include those transfers and should stay local. The decoder has been checked on generated capture fixtures. A live Windows USBPcap capture is still pending. [USBPcap capture format](https://desowin.org/usbpcap/captureformat.html).
+
+For command attribution, first calibrate the decoder with a known probe command. In the actual run, close Naga Desk and stop other HID probes. Compare idle and reconnect captures with Synapse exited and with Synapse running. Mark the physical reconnect or wake time independently. USBPcap records traffic on the bus and does not report which Windows process issued a command. Any claim about the source must include the controlled comparison and its limits.
+
 ## December 5 Synapse tests
 
 | Stage | Transport | Device mode | Onboard slot | Live binding for 12-button plate button 1 |

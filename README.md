@@ -4,11 +4,11 @@ A Windows HID utility and research log for the Razer Naga V3 Pro. The utility us
 
 ## Naga Desk
 
-The light-mode Windows desktop app shows the current USB transport, onboard slot, and device mode. Its four tabs cover the wheel, onboard profiles, diagnostics, and USB tracing.
+The light-mode Windows desktop app shows the current USB transport, onboard slot, and device mode.
 
 - **Wheel** switches among the three presets, edits the physical wheel-button cycle, and changes either assist toggle and its five levels. Assistance can go to the selected slot or the live bank.
 - **Onboard profiles** lists the stored names and wheel values read from the mouse. You can switch the slot and toggle Driver mode independently.
-- **Diagnostics** records mouse button down/up and wheel deltas during a test, compares a button assignment across banks, and displays hardware and command readback in a local activity log. **Inspect USB** shows which paths Windows detects even when the mouse is unavailable. **Power & wake** reads battery, charging state, and the configured idle timer. Pause monitoring for an idle or wake test.
+- **Diagnostics** records mouse button down/up and wheel deltas during a test. Each trial summarizes the vertical report count, signed net delta, per-report range, and time between first and last reports. The focused key test lets you compare actual remap output with device mode and assignment readback. **Inspect USB** shows which paths Windows detects even when the mouse is unavailable. **Power & wake** reads battery, charging state, and the configured idle timer. Pause monitoring for an idle or wake test.
 - **USB trace** runs the capture script with administrator permission and shows the resulting local files. You can stop a timed capture early.
 - **Performance** reads and edits the active onboard slot's DPI table, including separate horizontal and vertical values. It also reads and sets the supported standard USB polling rates and the power-saving idle timer.
 
@@ -25,7 +25,7 @@ powershell -NoProfile -File .\desktop\build.ps1
 .\desktop\bin\NagaDesk.exe
 ```
 
-For a portable build, supply a [Windows x64 CPython embeddable ZIP](https://www.python.org/downloads/windows/) as `-PythonArchive`. The build places it alongside the app and the two Python modules. The original command-line probe remains available.
+For a portable build, supply a [Windows x64 CPython embeddable ZIP](https://www.python.org/downloads/windows/) as `-PythonArchive`. The build includes the runtime and Python modules alongside the app. The original command-line probe remains available.
 
 ## Read the mouse
 

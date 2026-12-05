@@ -30,6 +30,7 @@ $options = @(
     (Join-Path $PSScriptRoot 'NagaDesk.cs')
     (Join-Path $PSScriptRoot 'RawMouse.cs')
     (Join-Path $PSScriptRoot 'ReconnectTest.cs')
+    (Join-Path $PSScriptRoot 'WheelMeasurement.cs')
 )
 & $compiler @options @references
 if ($LASTEXITCODE -ne 0) {

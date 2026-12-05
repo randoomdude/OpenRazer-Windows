@@ -10,7 +10,7 @@ OpenRazer provides Linux drivers and protocol references. The Windows utility in
 
 ## Coverage audit
 
-**December 5, 2026.** The initial wheel and profile investigation has **12 verified checks out of 18 (67%)**. The new pass covers wired enumeration, readback, and unchanged values after a physical reconnect with Synapse running. Each check counts once and a pass requires evidence from the Windows test mouse. This score tracks completed checks. It carries no estimate of remaining hours, proprietary code coverage, or the total Naga V3 Pro feature set.
+**December 5, 2026.** The initial wheel and profile investigation has **14 verified checks out of 18 (78%)**. The new pass covers Windows remap output in both device modes and state recovery after receiver-only idle and an OFF/ON cycle. Each check counts once and a pass requires evidence from the Windows test mouse. This score tracks completed checks. It carries no estimate of remaining hours, proprietary code coverage, or the total Naga V3 Pro feature set.
 
 | # | Check | Status |
 | --- | --- | --- |
@@ -26,12 +26,12 @@ OpenRazer provides Linux drivers and protocol references. The Windows utility in
 | 10 | Switch Normal and Driver mode and verify the original slot, including firmware fallback | Verified over the receiver |
 | 11 | Read a known thumb button's live and saved assignments across slots | Verified over the receiver |
 | 12 | Measure actual scroll deltas and where Smart-Reel changes the wheel's behavior | Open. Setting values were verified. |
-| 13 | Establish whether the V3 supports V2-style adjustable detent counts, tension, or custom force curves | Open. Targeted reads returned no usable curve data. |
-| 14 | Verify the actual Windows key events from the same remapped button in both Normal and Driver mode | Open. Stored and live bindings were read back. |
+| 13 | Establish whether the V3 supports V2-style adjustable detent counts, tension, or custom force curves | Open for undocumented firmware behavior. Razer's published V3 controls describe fixed 24- and 48-detent presets, Free-Spin, and Smart-Reel. Targeted V2 reads returned no usable curve data. |
+| 14 | Verify the actual Windows key events from the same remapped button in both Normal and Driver mode | Verified over the receiver. Slot 2 button 1 sent Right Arrow in Normal mode, digit `1` in Driver mode, and Right Arrow on returning to Normal. The live and saved readbacks were Right Arrow throughout. |
 | 15 | Verify wired USB enumeration, readback, and settings persistence across a cable reconnect on this PC | Verified with Synapse running. Windows recorded cable removal and reappearance. The slot, mode, wheel settings, and selected button readback matched before and after. Row 17 and the firmware-only cold-boot check in row 16 remain open. |
-| 16 | Verify slot and mode behavior after wireless sleep/wake and a cold power cycle | Open. The Synapse log shows one resume failure with a later successful attempt. |
+| 16 | Verify slot and mode behavior after wireless sleep/wake and a cold power cycle | Verified with Synapse exited. Both the 60-second sleep/wake and an OFF/ON cycle changed Driver to Normal while retaining slot 2 and its live and saved readbacks. |
 | 17 | Verify a saved slot and its effective remap after moving the mouse to a second PC | Open |
-| 18 | Capture and attribute the commands Synapse sends during a reconnect or resume | Partial. Synapse startup changed the live slot and binding. ETW exposed HID feature transfer headers. Command payloads and source attribution remain open. |
+| 18 | Capture and attribute the commands Synapse sends during a reconnect or resume | Partial. ETW exposed HID feature transfer headers. An offline USBPcap report decoder is available. A live payload capture and process attribution remain open. |
 
 Rows 1–6 cover the six wheel setting groups currently implemented in Naga Desk. The readbacks verify the firmware accepted the values on the tested receiver. Row 12 requires measuring the effect on real input, and row 13 is an investigation into a capability Razer documents for the V2 Pro. Keep row 13 separate when measuring parity with the official **V3** feature set.
 
@@ -40,10 +40,10 @@ Rows 1–6 cover the six wheel setting groups currently implemented in Naga Desk
 | Area | Local coverage | Evidence outside this project |
 | --- | --- | --- |
 | Onboard and Synapse profiles | Read and select assigned slots, read available names, inspect live vs. saved values, and change device mode. Slot creation, renaming, deletion, import/export, and full profile content round trips remain unverified. | Tools for other Razer models provide protocol references. Treat their profile write behavior as model-specific. |
-| Buttons, layers, and macros | Button inventory and a known stored/live action readback. The GUI can log mouse input and test keyboard remaps with focus. General remap writes, Hypershift behavior, and macro creation/playback are open locally. | OpenSnek reports validating all three side plates and the physical body buttons on a V3 Pro. |
+| Buttons, layers, and macros | Button inventory, a known stored/live action readback, and a repeatable difference in the actual Windows key by mode. The GUI can log mouse input and test keyboard remaps with focus. General remap writes, Hypershift behavior, and macro creation/playback are open locally. | OpenSnek reports validating all three side plates and the physical body buttons on a V3 Pro. |
 | DPI and polling | Receiver and wired reads showed 1600 DPI on both axes and three configured stages at 1600/1700/1800 DPI. Wired writes verified independent X/Y for one inactive stage, expansion from three stages to five, active-stage selection with a new live DPI, and 125/500 Hz readbacks before restoring the original table and 1000 Hz. Naga Desk now exposes these controls. | OpenSnek reports DPI writes, independent X/Y DPI, stage control, and standard USB polling on a V3 Pro. |
 | Sensor tuning | Frame Sync, calibration, and lift-off/landing behavior lack local verification. | Razer documents Frame Sync and related sensor controls. |
-| Power and charging | Battery, charging state, and configured idle timer are readable. A wired write changed the idle timer from 300 to 360 seconds, then restored 300 seconds. Wired low-battery threshold command `07:81` returned raw value `0D`. Threshold writes and sleep/recovery tests remain open locally. | OpenSnek includes V3 Pro sleep timeout and power reads. Contributors to OpenRazer documented a wireless idle transition out of Driver mode under Linux. It remains a hypothesis to test on this PC. |
+| Power and charging | Battery, charging state, and configured idle timer are readable. Wired testing verified a 360-second idle timer. Receiver testing verified a 60-second idle timer and the state after sleep and after an OFF/ON cycle. Both tests restored 300 seconds. Wired low-battery threshold command `07:81` returned raw value `0D`. Threshold writes remain open. | OpenSnek includes V3 Pro sleep timeout and power reads. Contributors to OpenRazer documented a wireless idle transition out of Driver mode under Linux. |
 | Lighting and Chroma | Wired brightness reads returned raw value `11` for scroll wheel, logo, and the 12-button plate zones. Lighting controls have yet to be implemented in Naga Desk. | OpenSnek reports three lighting zones and validated built-in effects. Chroma Studio scenes and app integration remain separate work. |
 | Connection and pairing | Wired and 2.4 GHz settings readback passed on Windows, including Auto's wired preference when both paths appear. Local Bluetooth validation, accessory pairing, and high polling through compatible accessories remain open. | OpenSnek reports contributor testing across wired, receiver, and Bluetooth. Secretarybird reports the scroll settings working on a V3 Pro through Mouse Dock Pro. |
 | Synapse on the PC | Targeted review of the V3 device's minified JavaScript middleware and local logs. Readable Windows code was written independently around the observed HID commands. | Public implementations provide protocol and behavior references for specific features. Full Synapse game/app linking, Chroma workflows, and account/cloud behavior remain outside this audit. |
@@ -55,7 +55,7 @@ The audit uses [Razer's V3 Pro feature list](https://mysupport.razer.com/app/ans
 
 The measurable long-term target is **100% of a declared V3 Pro feature matrix**, with evidence for each supported connection and a known firmware version. For a firmware setting, record the request, response, and effect. For a Synapse workflow, record the visible outcome and whether it survives a reconnect, reboot, or transfer to another PC where relevant. Track local firmware controls, Windows-only workflows, and proprietary services independently.
 
-The source coverage of Razer's driver, mouse and receiver firmware, and Synapse services remains unknown. The protocol work makes selected behavior readable and reproducible without Synapse. The [binary inventory](binaries.md) is the separate baseline for vendor components and source reconstruction. Useful remaining checks include Synapse command attribution during resume or reconnect and key events from a known onboard remap in both device modes.
+The source coverage of Razer's driver, mouse and receiver firmware, and Synapse services remains unknown. The protocol work makes selected behavior readable and reproducible without Synapse. The [binary inventory](binaries.md) is the separate baseline for vendor components and source reconstruction.
 
 ## Hardware tests from both sessions
 
@@ -70,11 +70,25 @@ The initial local hardware results below are from Windows 10 on one Naga V3 Pro 
 | Acceleration and Smart-Reel | Both toggles and every slider level `0–4` passed write and readback. Each level was checked in the live bank and in the selected saved slot. These tests confirm setting values. Physical acceleration and Smart-Reel switching thresholds were outside the measurements. |
 | Live vs. stored wheel values | A live-only toggle or slider change appeared in bank 0 while the selected saved value stayed the same. Writes to the selected saved slot updated both views. Live-only wheel-mode writes could also update the selected saved slot, so the utility offers that distinction for the two toggles and sliders. |
 | Slot inventory and names | Four assigned slots, IDs 1–4, with maximum 5. The inventory reply was `05 01 02 03 04`. Profile names read successfully from slots 2–4. Slot 1's name command returned status `03`. |
-| Button assignment | For button 1 of the 12-button plate, slot 2 stored Right Arrow and slots 1, 3, and 4 stored the keyboard digit `1`. The live readback followed the selected slot. Switching slot 2 from Driver to Normal preserved its live readback. Actual Windows key events were outside this test. |
+| Button assignment | For button 1 of the 12-button plate, slot 2 stored Right Arrow and slots 1, 3, and 4 stored the keyboard digit `1`. The live readback followed the selected slot. A focused key test found different Windows output by mode with the slot held constant. |
 | Synapse resume | The local Synapse log recorded repeated USB timeouts while reading device mode from receiver PID 232 (`00E8`) during an attempt to reapply Driver mode on resume. A later attempt logged success. This is one observed failure path. |
 | V2-style haptics | The V2 wheel-profile list replied with status `02` and payload `01 00 00 00 00 00 00 00 00`. Active and maximum haptic-stage reads and the tested tick, generator settings, and generator-table reads returned zeroes beyond the supplied arguments for the live bank and all four assigned slots. The tests did not establish V3 support for writing custom force curves, notch counts, or tension. |
 
 The multi-step write test restored and verified its starting state in slot 1, including Normal mode, Precision Tactile, acceleration on at level 0, Smart-Reel off at level 2, and a two-mode wheel cycle. A subsequent read showed another onboard slot selected. No cause was assigned to that later change.
+
+### Receiver-only remap and power tests
+
+The wired path was absent and Synapse was exited. A focused test window recorded a single deliberate press of thumb button 1 on the 12-button plate per trial. The probe confirmed onboard slot 2, the operating mode, and the live and saved binding immediately around each press. Entering Driver mode initially selected slot 1. The mode helper reselected slot 2 and confirmed it before the button press.
+
+| Trial | Live and slot 2 readback | Windows key |
+| --- | --- | --- |
+| Normal | Right Arrow | Right Arrow |
+| Driver | Right Arrow | Digit `1` |
+| Normal, repeated | Right Arrow | Right Arrow |
+
+For sleep, Naga Desk monitoring was disabled, the idle timer was temporarily set to 60 seconds, and the receiver started in Driver mode on slot 2. The mouse was left untouched and its lights went out around the configured idle time. The first settings read after the operator woke it showed Normal mode, slot 2, and the same wheel settings and button assignment. The original 300-second idle timer was restored and read back.
+
+For the OFF/ON cycle, Driver mode and slot 2 were reestablished. With the physical switch in the center OFF position and the cable disconnected, Windows listed the receiver while configuration reads timed out. After switching back to 2.4 GHz, the first read showed Normal mode, slot 2, and the same settings and assignment. These power tests establish the recovered state. They do not pinpoint the stage of the transition at which the mode changed.
 
 ## Profiles and reconnects
 
@@ -87,6 +101,8 @@ Three separately observable states matter:
 | The device mode and live settings | `--watch` or `--profiles`. Mode is a separate hardware value. Bank `0` is the live target for the wheel settings and button read used here. |
 
 At a problematic reconnect, record the transport, mode, selected ID, live binding, saved binding, and actual result from a recognizable button. If the ID changed, check slot selection first. If the selected slot and saved assignment stayed the same, compare the live assignment and actual key event before attributing the symptom to a lost profile. A successful binding read does not establish that Windows emitted the corresponding key. Use the [capture procedure](usb-capture.md) to correlate any mode or slot change with Synapse's traffic. [Razer V3 Pro manual](https://device.report/m/afa0e9fe106199cc376a4e2045a90b9e787178c21e6b6e3debce14a4cbedb226).
+
+To repeat the cross-PC check, exit Synapse, select a saved slot in Normal mode, and verify a distinctive remap in **Diagnostics → Start input test → Click here, then test a key remap**. Move the receiver and mouse to a second Windows PC with Synapse closed. Verify mode, slot, live and saved assignment, and the same physical button in the test area before selecting or editing a profile on the second PC. Record any fallback observed during the move. This test fits a portable Naga Desk build.
 
 ## Protocol reference
 
