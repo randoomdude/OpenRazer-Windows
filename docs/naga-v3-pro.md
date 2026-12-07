@@ -25,7 +25,7 @@ OpenRazer provides Linux drivers and protocol references. The Windows utility in
 | 9 | Switch assigned profiles and verify the device mode and resulting slot | Verified over the receiver |
 | 10 | Switch Normal and Driver mode and verify the original slot, including firmware fallback | Verified over the receiver |
 | 11 | Read a known thumb button's live and saved assignments across slots | Verified over the receiver |
-| 12 | Measure actual scroll deltas and where Smart-Reel changes the wheel's behavior | Partial. Two slow Tactile trials produced `+120` per notch. Smart-Reel switched to Free-Spin and returned to Tactile, but the physical trigger speed has not been measured. |
+| 12 | Measure actual scroll deltas and where Smart-Reel changes the wheel's behavior | Partial. Two slow Tactile trials produced `+120` per notch. Timed tests at levels 0, 2, and 4 correlated Free-Spin transitions with Windows wheel input. The physical trigger speed has not been measured. |
 | 13 | Establish whether the V3 supports V2-style adjustable detent counts, tension, or custom force curves | Partial. The V2 position and profile-list protocol returned no usable values on the V3. Razer does not document those custom haptic controls for the V3. Undocumented firmware behavior remains open. |
 | 14 | Verify the actual Windows key events from the same remapped button in both Normal and Driver mode | Verified over the receiver. Slot 2 button 1 sent Right Arrow in Normal mode, digit `1` in Driver mode, and Right Arrow on returning to Normal. The live and saved readbacks were Right Arrow throughout. |
 | 15 | Verify wired USB enumeration, readback, and settings persistence across a cable reconnect on this PC | Verified with Synapse running. Windows recorded cable removal and reappearance. The slot, mode, wheel settings, and selected button readback matched before and after. |
@@ -95,6 +95,18 @@ For the OFF/ON cycle, Driver mode and slot 2 were reestablished. With the physic
 On the receiver in Normal mode and slot 2, with Tactile selected and both assists off, the operator performed two trials of six slow forward notches. Windows Raw Input recorded six reports of `+120` in each trial, for `+720` total. The intervals from the first report to the last were 3.623 and 3.999 seconds. The app filters mouse wheel reports to the V3 USB IDs and summarizes vertical reports separately from click events. [Microsoft Raw Input wheel values](https://learn.microsoft.com/windows/win32/api/winuser/ns-winuser-rawmouse).
 
 The live Smart-Reel toggle was then enabled at level `2` with scroll acceleration still off. During the operator's wheel tests, the app's hardware monitor logged Free-Spin twice, with Tactile back in the next sample each time. One later flick did not noticeably coast. The monitor samples every three seconds. Short transitions can fall between samples, and wheel delta timing alone cannot establish the mechanical trigger speed. The original live wheel settings and pre-test mode, slot, and idle timer were restored and read back.
+
+#### December 7 timing trials
+
+Three 18-second trials over the receiver started in Normal mode, slot 2, Tactile, and with acceleration off. Each trial temporarily enabled Smart-Reel and adjusted only its live level. A Raw Input listener timestamped vertical wheel reports from the Naga, and the probe sampled live `02:B0` readback on the same Windows performance-counter clock. The operator rolled slowly, paused, and flicked the wheel by hand. All 1,682 mode reads succeeded. Consecutive reads put the observed mode changes inside windows of about 38 milliseconds.
+
+| Live Smart-Reel level | Vertical wheel reports | Tactile → Free-Spin | Free-Spin → Tactile |
+| --- | ---: | ---: | ---: |
+| 0 | 1,871 | 4 | 3 |
+| 2 | 286 | 3 | 3 |
+| 4 | 813 | 2 | 2 |
+
+The fourth release at level 0 was still active when the trial ended. It settled back to Tactile before the next trial. Where there were at least three same-direction `120`-unit reports within the preceding 200 milliseconds, the observed rates ranged from about 100 to 504 Windows reports per second. These are rates from individual manual trials. A calibrated wheel rotation measurement would be needed to determine the trigger speed and compare thresholds across levels. After the last trial, both live and saved slot-2 wheel settings read back at their original values.
 
 ### V2 Pro wheel protocol comparison
 
