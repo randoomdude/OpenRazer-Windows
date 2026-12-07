@@ -87,6 +87,10 @@ The decoder matches interface 3 by default, feature report ID 0, and 90-byte rep
 
 For command attribution, first calibrate the decoder with a known probe command. In the actual run, close Naga Desk and stop other HID probes. Compare idle and reconnect captures with Synapse exited and with Synapse running. Mark the physical reconnect or wake time independently. USBPcap records traffic on the bus and does not report which Windows process issued a command. Any claim about the source must include the controlled comparison and its limits.
 
+### Capture driver setup
+
+On the test desktop, USBPcap 1.5.4.0 installed successfully. Its service could be started manually, but the command-line tool still reported no capture interfaces. The USB root hubs had been initialized before installation and the PC had not restarted. The USBPcap setup guide calls for a restart when the installed driver exposes no interfaces. Keep this separate from a capture that runs successfully and records zero matching reports. [USBPcap setup and troubleshooting](https://desowin.org/usbpcap/tour.html).
+
 ## December 5 Synapse tests
 
 | Stage | Transport | Device mode | Onboard slot | Live binding for 12-button plate button 1 |
@@ -106,3 +110,9 @@ Wired USB later enumerated successfully as `1532:00E7`, and the mouse answered f
 The physical cable trace ran from 11:28:37 to 11:29:24 Phoenix time. Windows recorded wired removal at 11:29:04 and reappearance at 11:29:13. The 2.4 GHz receiver stayed present. The cable path later answered the probe and reported the same mode, selected slot, wheel values, and saved/live button assignments as before removal.
 
 Windows decoded 44,163 events and reported no dropped events. The header decoder found 653 SET_FEATURE and 72 GET_FEATURE completions on the one wired handle linked by rundown to the `3.2` port path. The handle count limits this subset, especially after re-enumeration. The trace contained no payload events for that subset and a raw scan found no checksum-valid bodies for the sampled wheel and profile commands. The physical reconnect is established. The exact Synapse command sequence still needs report-level capture.
+
+## December 7 isolated Driver-mode test
+
+With Synapse and Naga Desk closed, the receiver reported Normal mode and slot 2. A read-only control left that state and the Right Arrow assignment unchanged. The only write during each test interval was `00:04` with payload `03 00`. Starting from slot 2 and then from slot 3, that write entered Driver mode and selected slot 1. The live assignment for thumb button 1 read keyboard `1` after each test. Saved slot 2 continued to read Right Arrow. Normal mode and slot 2 were restored, and both live and saved assignments read Right Arrow again.
+
+The installed Synapse middleware handles the system resume event by applying the device's configured startup mode. Its mode helper can read `00:84` first and skip the `00:04` write if both mode bytes already match. The active-profile setter is a separate method and sends `05:04` with a one-byte profile ID. Synapse logs in the V3 Pro middleware report successful `3,0` mode writes. The isolated test shows that the mode write alone can explain the observed fallback. A live capture is still needed to establish which commands Synapse actually sent during a particular reconnect or resume.
