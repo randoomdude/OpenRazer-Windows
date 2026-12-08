@@ -127,6 +127,10 @@ The V2 reported five wheel profiles with position 1 selected. The V3 receiver va
 
 In a 20-second Windows Raw Input test filtered to the wired V2, the operator moved the cursor and tried clicking and scrolling. Windows delivered 1,506 movement reports and no button or vertical or horizontal wheel reports. The onboard inventory (`05:81`) reported one assigned slot, ID 3, while the active ID (`05:84`) read `00`. The V2 returned zero blocks for these assignment queries in bank 0. Saved bank 3 returned left and right click assignments, a middle-button assignment to left click, and reversed scroll directions. These are stored values and do not establish how bank 0 behaves. The test leaves the cause of the input fault open. No V2 settings were changed. [Windows Raw Input mouse report fields](https://learn.microsoft.com/windows/win32/api/winuser/ns-winuser-rawmouse), [V2 Pro button table reference](https://github.com/gh123man/OpenSnek/tree/main/captures/usb/2026-10-06-naga-v2-pro-wireless).
 
+The follow-up test selected the existing slot 3 with `05:04 03`. The active-slot readback changed from `00` to `03` and the mouse stayed in Normal mode. Effective bank 0 then returned the same five click and scroll assignments as the saved bank. The five saved bindings read back byte-for-byte unchanged.
+
+Repeating the 20-second wired V2 input test recorded 872 movement reports, six left-button press/release pairs, two right-button press/release pairs, and 184 vertical wheel reports. Selecting slot 3 restored click and vertical scroll input during the test. Wheel-click was assigned to left click, so the logger cannot distinguish it from a physical left-button press. Slot 3 was left active.
+
 ## Profiles and reconnects
 
 Three separately observable states matter:
