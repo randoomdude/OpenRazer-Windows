@@ -26,7 +26,7 @@ OpenRazer provides Linux drivers and protocol references. The Windows utility in
 | 10 | Switch Normal and Driver mode and verify the original slot, including firmware fallback | Verified over the receiver |
 | 11 | Read a known thumb button's live and saved assignments across slots | Verified over the receiver |
 | 12 | Measure actual scroll deltas and where Smart-Reel changes the wheel's behavior | Partial. Two slow Tactile trials produced `+120` per notch. Timed tests at levels 0, 2, and 4 correlated Free-Spin transitions with Windows wheel input. The physical trigger speed has not been measured. |
-| 13 | Establish whether the V3 supports V2-style adjustable detent counts, tension, or custom force curves | Partial. The V2 position and profile-list protocol returned no usable values on the V3. Razer does not document those custom haptic controls for the V3. Undocumented firmware behavior remains open. |
+| 13 | Establish whether the V3 supports V2-style adjustable detent counts, tension, or custom force curves | Partial. Local V2 hardware returned a populated wheel profile list and selected position. The same V2 reads returned empty values on the V3. Undocumented V3 firmware behavior remains open. |
 | 14 | Verify the actual Windows key events from the same remapped button in both Normal and Driver mode | Verified over the receiver. Slot 2 button 1 sent Right Arrow in Normal mode, digit `1` in Driver mode, and Right Arrow on returning to Normal. The live and saved readbacks were Right Arrow throughout. |
 | 15 | Verify wired USB enumeration, readback, and settings persistence across a cable reconnect on this PC | Verified with Synapse running. Windows recorded cable removal and reappearance. The slot, mode, wheel settings, and selected button readback matched before and after. |
 | 16 | Verify slot and mode behavior after wireless sleep/wake and a cold power cycle | Verified with Synapse exited. Both the 60-second sleep/wake and an OFF/ON cycle changed Driver to Normal while retaining slot 2 and its live and saved readbacks. |
@@ -113,6 +113,19 @@ The fourth release at level 0 was still active when the trial ended. It settled 
 A public Windows Synapse capture from a V2 Pro receiver (`1532:00A8`) shows the `15:80` query returning the active position from 1 through 6 as profiles change. Enabling Custom sends `15:07` with six entries, and saving Custom sends one `15:03` curve header followed by five `15:04` curve packets. Checksum validation passed for those requests and their success responses. [Public V2 Pro captures and test notes](https://github.com/TimurSl/razer-naga-v2-pro-wireshark-scrollprofiles-dumps), [OpenRazer V2 Pro implementation](https://github.com/openrazer/openrazer/pull/2956).
 
 The V3 Pro receiver in Normal mode on slot 2 repeatedly answered the same `15:80` query with status `02` and data `01 00`, and the V2 list read `15:87` with status `02` and data `01 00 00 00 00 00 00 00 00`. Neither response supplies a usable V2 wheel profile. The V3 tests were read-only. This supports leaving V2 custom detent and curve controls out of the V3 editor unless a V3-specific protocol is established. Razer lists those custom controls for the V2's HyperScroll Pro Wheel and lists fixed tactile presets and speed assists for the V3's HyperScroll Tilt Wheel Gen-2. [Razer wheel technology comparison](https://www.razer.com/technology/razer-scroll-wheels).
+
+#### December 8 wired V2 comparison
+
+Windows detected the older V2 Pro directly over USB as `1532:00A7` with no Plug and Play problem code. Interface 0 exposed a 91-byte Windows HID feature report. The read-only probe confirmed Normal mode with `00:84` → `00 00`, and then compared the wheel queries with the earlier V3 receiver results.
+
+| Query | Wired V2 Pro | V3 Pro receiver |
+| --- | --- | --- |
+| `15:80`, active wheel position | Status `02`, `01 01` | Status `02`, `01 00` |
+| `15:87`, wheel profile list | Status `02`, `01 01 05 81 82 83 84 85 00` | Status `02`, `01 00 00 00 00 00 00 00 00` |
+
+The V2 reported five wheel profiles with position 1 selected. The V3 receiver values in the table come from earlier successful reads. This is a positive control for the V2 protocol despite the older mouse's input fault.
+
+In a 20-second Windows Raw Input test filtered to the wired V2, the operator moved the cursor and tried clicking and scrolling. Windows delivered 1,506 movement reports and no button or vertical or horizontal wheel reports. The onboard inventory (`05:81`) reported one assigned slot, ID 3, while the active ID (`05:84`) read `00`. The V2 returned zero blocks for these assignment queries in bank 0. Saved bank 3 returned left and right click assignments, a middle-button assignment to left click, and reversed scroll directions. These are stored values and do not establish how bank 0 behaves. The test leaves the cause of the input fault open. No V2 settings were changed. [Windows Raw Input mouse report fields](https://learn.microsoft.com/windows/win32/api/winuser/ns-winuser-rawmouse), [V2 Pro button table reference](https://github.com/gh123man/OpenSnek/tree/main/captures/usb/2026-10-06-naga-v2-pro-wireless).
 
 ## Profiles and reconnects
 
