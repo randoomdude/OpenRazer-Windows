@@ -271,6 +271,588 @@
                     </Grid>
                 </ScrollViewer>
             </TabItem>
+            <TabItem x:Name="StagedScrollTab" Header="Staged scroll">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <StackPanel>
+                        <!-- Top Control & Status Card -->
+                        <Border Style="{StaticResource Card}" Padding="18,15" Margin="0,0,0,14">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Border x:Name="StagedScrollStatusPill" DockPanel.Dock="Right" Background="#EDF4F4" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="12,5" VerticalAlignment="Center" Margin="12,0,0,0">
+                                        <TextBlock x:Name="StagedScrollStatusText" Text="Paused" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Muted}"/>
+                                    </Border>
+                                    <CheckBox x:Name="StagedScrollToggle" Style="{StaticResource Switch}" Content="Enable Staged Scroll Engine" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <WrapPanel Margin="0,12,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Preset" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,8,6"/>
+                                    <ComboBox x:Name="ScrollPresetPicker" AutomationProperties.Name="Staged scroll preset" Width="190" Margin="0,0,8,6"/>
+                                    <Button x:Name="LoadScrollPresetButton" Content="Load preset" Margin="0,0,8,6"/>
+                                    <Button x:Name="SaveScrollConfigButton" Content="Save settings" Style="{StaticResource Primary}" Margin="0,0,8,6"/>
+                                    <Button x:Name="MinimizeToTrayButton" Content="Minimize to tray" Margin="0,0,0,6"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Two-Column Workspace -->
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.25*"/>
+                                <ColumnDefinition Width="16"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Left Column: Stages, Ramp, Timing, Curve Preview & Tweaks -->
+                            <StackPanel>
+                                <!-- Scroll Stages & Continuous Ramp Card -->
+                                <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <TextBlock Text="Scroll stages &amp; continuous ramp" Style="{StaticResource Heading}"/>
+                                        <TextBlock Text="Define how many lines each consecutive wheel tick scrolls, then optionally keep ramping on long scrolls." Style="{StaticResource Hint}" Margin="0,0,0,12"/>
+
+                                        <DataGrid x:Name="ScrollStagesGrid" AutomationProperties.Name="Scroll stages" IsReadOnly="False"
+                                                  AutoGenerateColumns="False" CanUserAddRows="False" SelectionMode="Single"
+                                                  CanUserSortColumns="False" MaxHeight="190" Margin="0,0,0,10">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="Min Tick" Binding="{Binding MinTick, UpdateSourceTrigger=LostFocus}" Width="0.85*" MinWidth="74"/>
+                                                <DataGridTextColumn Header="Max Tick (0=∞)" Binding="{Binding MaxTick, UpdateSourceTrigger=LostFocus}" Width="1.45*" MinWidth="126"/>
+                                                <DataGridTextColumn Header="Lines / Tick" Binding="{Binding Lines, UpdateSourceTrigger=LostFocus}" Width="1.0*" MinWidth="88"/>
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                        <WrapPanel Margin="0,0,0,12">
+                                            <Button x:Name="AddScrollStageButton" Content="Add stage" MinHeight="32" Padding="12,5" Margin="0,0,8,4"/>
+                                            <Button x:Name="RemoveScrollStageButton" Content="Remove stage" MinHeight="32" Padding="12,5" Margin="0,0,0,4"/>
+                                        </WrapPanel>
+
+                                        <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Margin="0,0,0,12"/>
+
+                                        <CheckBox x:Name="ScrollRampToggle" Style="{StaticResource Switch}" Content="Continue accelerating on long scrolls" Margin="0,0,0,10"/>
+                                        <Grid Margin="0,0,0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <TextBlock Text="Start tick" Style="{StaticResource Hint}" FontSize="12" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="RampStartTickBox" AutomationProperties.Name="Ramp start tick" Height="34" Padding="6" Text="9"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Every N ticks" Style="{StaticResource Hint}" FontSize="12" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="RampEveryTicksBox" AutomationProperties.Name="Ramp interval ticks" Height="34" Padding="6" Text="4"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="4">
+                                                <TextBlock Text="+ Lines / step" Style="{StaticResource Hint}" FontSize="12" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="RampStepLinesBox" AutomationProperties.Name="Ramp step lines" Height="34" Padding="6" Text="1"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="6">
+                                                <TextBlock Text="Max lines / tick" Style="{StaticResource Hint}" FontSize="12" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="MaxLinesPerTickBox" AutomationProperties.Name="Max lines per tick" Height="34" Padding="6" Text="16"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Margin="0,0,0,12"/>
+
+                                        <!-- Timing & Anti-bounce -->
+                                        <TextBlock Text="Streak timing &amp; velocity boost" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,8"/>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="165"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="68"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Streak reset timeout" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+                                            <Slider x:Name="ResetTimeoutSlider" Grid.Column="1" Minimum="100" Maximum="1500" Value="420" TickFrequency="10" IsSnapToTickEnabled="True" VerticalAlignment="Center" Margin="8,0"/>
+                                            <TextBlock x:Name="ResetTimeoutValue" Grid.Column="2" Text="420 ms" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12.5"/>
+                                        </Grid>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="165"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="68"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Anti-bounce guard" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+                                            <Slider x:Name="AntiBounceSlider" Grid.Column="1" Minimum="0" Maximum="150" Value="0" TickFrequency="5" IsSnapToTickEnabled="True" VerticalAlignment="Center" Margin="8,0"/>
+                                            <TextBlock x:Name="AntiBounceValue" Grid.Column="2" Text="0 ms" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12.5"/>
+                                        </Grid>
+                                        <CheckBox x:Name="ResetOnDirectionToggle" Content="Reset streak immediately when direction reverses" Margin="0,2,0,10"/>
+
+                                        <CheckBox x:Name="VelocityBoostToggle" Content="Add velocity boost on fast flicks" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                        <Grid Margin="0,0,0,14">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="12"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <TextBlock Text="Threshold (ticks/sec)" Style="{StaticResource Hint}" FontSize="12" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="VelocityThresholdBox" AutomationProperties.Name="Velocity boost threshold" Height="34" Padding="6" Text="18"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Bonus lines / tick" Style="{StaticResource Hint}" FontSize="12" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="VelocityBonusBox" AutomationProperties.Name="Velocity boost bonus lines" Height="34" Padding="6" Text="2"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- Live Curve Preview -->
+                                        <Border Background="#F8FBFB" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="9" Padding="12,10">
+                                            <StackPanel>
+                                                <DockPanel Margin="0,0,0,8">
+                                                    <TextBlock Text="Lines / tick across streak length" Style="{StaticResource Hint}" FontSize="12" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="Curve preview" FontWeight="SemiBold" FontSize="13.5"/>
+                                                </DockPanel>
+                                                <Grid x:Name="ScrollCurvePreview" Height="132"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- General Scroll Tweaks & Targeting Card -->
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Text="General scroll tweaks &amp; targeting" Style="{StaticResource Heading}"/>
+                                        <TextBlock x:Name="WindowsLinesInfo" Text="Windows wheel setting: checking…" Style="{StaticResource Hint}" Margin="0,0,0,8"/>
+                                        <CheckBox x:Name="AutoWinLinesToggle" Margin="0,0,0,12">
+                                            <TextBlock Text="Temporarily set Windows scroll lines to 1 while running (restores on stop/exit)" TextWrapping="Wrap"/>
+                                        </CheckBox>
+
+                                        <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Margin="0,0,0,12"/>
+
+                                        <CheckBox x:Name="ScrollNagaOnlyToggle" Style="{StaticResource Switch}" Content="Naga V3 Pro only" Margin="0,0,0,8"/>
+                                        <TextBlock Text="Active wheel modes" Style="{StaticResource Hint}" FontSize="12.5" Margin="0,0,0,5"/>
+                                        <WrapPanel Margin="0,0,0,12">
+                                            <CheckBox x:Name="ScrollModePrecisionToggle" Content="Precision Tactile" Margin="0,0,14,6"/>
+                                            <CheckBox x:Name="ScrollModeTactileToggle" Content="Tactile" Margin="0,0,14,6"/>
+                                            <CheckBox x:Name="ScrollModeFreeSpinToggle" Content="Free-Spin" Margin="0,0,14,6"/>
+                                            <CheckBox x:Name="ScrollModeUnknownToggle" Content="Unknown mode" Margin="0,0,0,6"/>
+                                        </WrapPanel>
+
+                                        <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Margin="0,0,0,12"/>
+
+                                        <CheckBox x:Name="ReverseVerticalToggle" Content="Reverse / natural vertical scroll" Margin="0,0,0,7"/>
+                                        <CheckBox x:Name="ShiftHorizontalToggle" Content="Shift + Wheel scrolls horizontally" Margin="0,0,0,7"/>
+                                        <CheckBox x:Name="BypassCtrlZoomToggle" Content="Keep Ctrl + Wheel zoom unscaled" Margin="0,0,0,7"/>
+                                        <CheckBox x:Name="ReverseHorizontalToggle" Content="Reverse horizontal / tilt scroll" Margin="0,0,0,10"/>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="165"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="56"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Horizontal multiplier" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+                                            <Slider x:Name="HorizontalMultSlider" Grid.Column="1" Minimum="0.25" Maximum="6.0" Value="1.0" TickFrequency="0.25" IsSnapToTickEnabled="True" VerticalAlignment="Center" Margin="8,0"/>
+                                            <TextBlock x:Name="HorizontalMultValue" Grid.Column="2" Text="1.00×" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12.5"/>
+                                        </Grid>
+
+                                        <TextBlock Text="Exclude apps (comma-separated, e.g. photoshop, game)" Style="{StaticResource Hint}" FontSize="12.5" Margin="0,0,0,4"/>
+                                        <TextBox x:Name="ExcludedProcessesBox" AutomationProperties.Name="Excluded process names" Height="34" Padding="7" Margin="0,0,0,12"/>
+
+                                        <CheckBox x:Name="MinimizeToTrayToggle" Content="Hide to system tray when minimized (off by default)"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- Right Column: Live Telemetry HUD & Test Pad -->
+                            <StackPanel Grid.Column="2">
+                                <!-- Live Telemetry HUD Card -->
+                                <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,12">
+                                            <Button x:Name="ResetScrollHudButton" Content="Reset counters" DockPanel.Dock="Right" MinHeight="30" Padding="11,4" VerticalAlignment="Center"/>
+                                            <TextBlock Text="Live telemetry HUD" Style="{StaticResource Heading}" Margin="0" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                        <UniformGrid Columns="2" Margin="0,0,0,8">
+                                            <Border Background="#F8FBFB" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,5,8">
+                                                <StackPanel>
+                                                    <TextBlock Text="Streak tick" FontSize="11.5" Foreground="{StaticResource Muted}"/>
+                                                    <TextBlock x:Name="HudStreakTick" Text="0" FontSize="21" FontWeight="SemiBold" Foreground="{StaticResource Accent}"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Background="#F8FBFB" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="5,0,0,8">
+                                                <StackPanel>
+                                                    <TextBlock Text="Effective lines" FontSize="11.5" Foreground="{StaticResource Muted}"/>
+                                                    <TextBlock x:Name="HudLinesPerTick" Text="0.0" FontSize="21" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Background="#F8FBFB" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,5,8">
+                                                <StackPanel>
+                                                    <TextBlock Text="Active stage" FontSize="11.5" Foreground="{StaticResource Muted}"/>
+                                                    <TextBlock x:Name="HudStageLabel" Text="Idle" FontSize="14.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Background="#F8FBFB" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="5,0,0,8">
+                                                <StackPanel>
+                                                    <TextBlock Text="Scroll speed" FontSize="11.5" Foreground="{StaticResource Muted}"/>
+                                                    <TextBlock x:Name="HudTicksPerSec" Text="0.0 t/s" FontSize="16" FontWeight="SemiBold" Margin="0,3,0,0"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Background="#F8FBFB" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="0,0,5,0">
+                                                <StackPanel>
+                                                    <TextBlock Text="Session lines" FontSize="11.5" Foreground="{StaticResource Muted}"/>
+                                                    <TextBlock x:Name="HudSessionLines" Text="0.0" FontSize="16" FontWeight="SemiBold" Margin="0,3,0,0"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Background="#F8FBFB" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="9" Padding="11,9" Margin="5,0,0,0">
+                                                <StackPanel>
+                                                    <TextBlock Text="Windows lines" FontSize="11.5" Foreground="{StaticResource Muted}"/>
+                                                    <TextBlock x:Name="HudWinLines" Text="—" FontSize="16" FontWeight="SemiBold" Margin="0,3,0,0"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </UniformGrid>
+                                        <Border Background="#E5F4F0" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="11,8">
+                                            <DockPanel>
+                                                <TextBlock Text="Last delta" FontSize="12" Foreground="#075D57" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <TextBlock x:Name="HudDeltaFlow" Text="0 → 0" FontFamily="Consolas" FontSize="13" FontWeight="SemiBold" Foreground="#075D57" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                            </DockPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Built-In Live Scroll Test Pad Card -->
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Text="Live scroll test pad" Style="{StaticResource Heading}"/>
+                                        <TextBlock Text="Scroll inside this box to test 1-tick precision, mid-range stages (2–8 ticks), and long-scroll ramp (9+ ticks)." Style="{StaticResource Hint}" Margin="0,0,0,10"/>
+                                        <TextBox x:Name="ScrollTestPad" AutomationProperties.Name="Scroll test pad"
+                                                 IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                                                 VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Auto"
+                                                 Height="380" Padding="10,8" FontFamily="Consolas" FontSize="12.5"
+                                                 Background="#F8FBFB" BorderBrush="{StaticResource Line}" Foreground="{StaticResource Ink}"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem x:Name="ButtonsTab" Header="Buttons">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <StackPanel x:Name="ButtonsRoot">
+                        <!-- Toolbar Card -->
+                        <Border Style="{StaticResource Card}" Padding="18,14" Margin="0,0,0,12">
+                            <StackPanel>
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                                        <Button x:Name="ReadButtonsButton" Content="Read from mouse" Style="{StaticResource Primary}" Margin="0,0,8,0"/>
+                                        <Button x:Name="ResetViewDefaultsButton" Content="Reset view defaults"/>
+                                    </StackPanel>
+                                    <WrapPanel VerticalAlignment="Center">
+                                        <Border Background="#F3F7F7" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="3" Margin="0,0,14,4">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button x:Name="LayerStandardButton" Content="Standard" MinHeight="30" Padding="14,5" BorderThickness="1" Margin="0,0,2,0"/>
+                                                <Button x:Name="LayerHypershiftButton" Content="Hypershift" MinHeight="30" Padding="14,5" BorderThickness="1"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,4">
+                                            <TextBlock Text="Bank" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                            <ComboBox x:Name="ButtonBankPicker" AutomationProperties.Name="Button memory bank" Width="210"/>
+                                        </StackPanel>
+                                    </WrapPanel>
+                                </DockPanel>
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <WrapPanel VerticalAlignment="Center">
+                                        <Button x:Name="ViewAllButton" Content="All" MinHeight="30" Padding="11,5" Margin="0,0,6,4"/>
+                                        <Button x:Name="ViewBodyButton" Content="Top / Body" MinHeight="30" Padding="11,5" Margin="0,0,6,4"/>
+                                        <Button x:Name="View12PlateButton" Content="12-Button Plate" MinHeight="30" Padding="11,5" Margin="0,0,6,4"/>
+                                        <Button x:Name="View6PlateButton" Content="6-Button Plate" MinHeight="30" Padding="11,5" Margin="0,0,6,4"/>
+                                        <Button x:Name="View2PlateButton" Content="2-Button Plate" MinHeight="30" Padding="11,5" Margin="0,0,6,4"/>
+                                    </WrapPanel>
+                                    <WrapPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,0,0">
+                                        <Border Background="#E5F4F0" CornerRadius="12" Padding="10,4" Margin="0,0,6,4">
+                                            <TextBlock x:Name="ButtonsSlotBadge" Text="Not loaded" FontSize="12" FontWeight="SemiBold" Foreground="#075D57"/>
+                                        </Border>
+                                        <Border Background="#EDF4F4" CornerRadius="12" Padding="10,4" Margin="0,0,6,4">
+                                            <TextBlock x:Name="ButtonsCustomBadge" Text="0 custom" FontSize="12" FontWeight="SemiBold"/>
+                                        </Border>
+                                        <Border x:Name="ButtonsMismatchPill" Background="#FDF3E3" BorderBrush="#D99B38" BorderThickness="1" CornerRadius="12" Padding="10,4" Margin="0,0,0,4" Visibility="Collapsed">
+                                            <TextBlock x:Name="ButtonsMismatchBadge" Text="0 live diffs" FontSize="12" FontWeight="SemiBold" Foreground="#8A5600"/>
+                                        </Border>
+                                    </WrapPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Context Banners -->
+                        <Border x:Name="DriverModeBanner" Visibility="Collapsed" Background="#FDF3E3" BorderBrush="#DFAD5B" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,0,10">
+                            <DockPanel>
+                                <Button x:Name="OpenKeyTestButton" Content="Open key test" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                <TextBlock Text="Driver mode is active: Windows may receive Razer driver or factory output even when onboard bindings read back differently. Switch to Normal mode or test actual output in Diagnostics." TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#6F4400" FontWeight="SemiBold"/>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="MismatchBanner" Visibility="Collapsed" Background="#FDF3E3" BorderBrush="#DFAD5B" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,0,10">
+                            <TextBlock x:Name="MismatchBannerText" TextWrapping="Wrap" Foreground="#6F4400"/>
+                        </Border>
+                        <Border x:Name="StaleButtonsBanner" Visibility="Collapsed" Background="#F7F1E3" BorderBrush="#D3B67A" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,0,10">
+                            <DockPanel>
+                                <Button x:Name="ReloadStaleButtonsButton" Content="Reload now" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                <TextBlock x:Name="StaleButtonsText" Text="The active slot, mode, or USB connection changed since this button map was read." TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#634812" FontWeight="SemiBold"/>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="ButtonsWarningBanner" Visibility="Collapsed" Background="#F7F1E3" BorderBrush="#D3B67A" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,0,10">
+                            <TextBlock x:Name="ButtonsWarningText" TextWrapping="Wrap" Foreground="#634812"/>
+                        </Border>
+
+                        <!-- Pending Changes Bar -->
+                        <Border x:Name="PendingChangesBar" Visibility="Collapsed" Background="#E5F4F0" BorderBrush="{StaticResource Accent}" BorderThickness="1" CornerRadius="11" Padding="16,12" Margin="0,0,0,12">
+                            <StackPanel>
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                                        <Button x:Name="DiscardPendingButton" Content="Discard" Margin="0,0,8,0"/>
+                                        <Button x:Name="ApplyPendingButton" Content="Apply to mouse &amp; verify" Style="{StaticResource Primary}"/>
+                                    </StackPanel>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="PendingSummaryText" Text="0 pending edits" FontWeight="SemiBold" Foreground="#075D57"/>
+                                        <TextBlock x:Name="PendingTargetHint" Text="Changes are staged locally until you apply and verify against the mouse." Style="{StaticResource Hint}"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <TextBlock x:Name="PendingLeftClickError" Visibility="Collapsed" Foreground="#9E3E2C" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                <ListBox x:Name="PendingDiffList" AutomationProperties.Name="Pending button edits" MaxHeight="112" Margin="0,8,0,0" BorderBrush="{StaticResource Line}" Background="White" FontFamily="Consolas" FontSize="12" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Two-Column Workspace -->
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="1.45*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+
+                            <!-- Left: Interactive Button Map Card -->
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock x:Name="ButtonMapHeading" Text="Button map" Style="{StaticResource Heading}"/>
+                                    <TextBlock x:Name="ButtonMapSubtitle" Text="Click Read from mouse to inspect all onboard buttons." Style="{StaticResource Hint}" Margin="0,0,0,8"/>
+                                    <WrapPanel Margin="0,0,0,10">
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,14,4">
+                                            <Border Width="12" Height="12" CornerRadius="3" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                            <TextBlock Text="Default" FontSize="12" Foreground="{StaticResource Muted}"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,14,4">
+                                            <Border Width="12" Height="12" CornerRadius="3" Background="#E5F4F0" BorderBrush="{StaticResource Accent}" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                            <TextBlock Text="● Custom" FontSize="12" Foreground="{StaticResource Muted}"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,14,4">
+                                            <Border Width="12" Height="12" CornerRadius="3" Background="#FFF8EB" BorderBrush="#D99B38" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                            <TextBlock Text="≠ Live diff" FontSize="12" Foreground="{StaticResource Muted}"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,14,4">
+                                            <Border Width="12" Height="12" CornerRadius="3" Background="#E5F4F0" BorderBrush="#065A52" BorderThickness="1.5" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                            <TextBlock Text="✎ Pending" FontSize="12" Foreground="{StaticResource Muted}"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                            <Border Width="12" Height="12" CornerRadius="3" Background="White" BorderBrush="#065A52" BorderThickness="2" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                            <TextBlock Text="Selected" FontSize="12" Foreground="{StaticResource Muted}"/>
+                                        </StackPanel>
+                                    </WrapPanel>
+                                    <StackPanel x:Name="ButtonMapHost"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Right: Binding Editor Card -->
+                            <Border Grid.Column="2" Style="{StaticResource Card}" VerticalAlignment="Top">
+                                <StackPanel>
+                                    <TextBlock x:Name="EditorButtonTitle" Text="Select a button" Style="{StaticResource Heading}"/>
+                                    <TextBlock x:Name="EditorButtonMeta" Text="Click any button tile to inspect or edit its binding." Style="{StaticResource Hint}" Margin="0,0,0,10"/>
+
+                                    <!-- Hardware Truth Readout -->
+                                    <Border Background="#F8FBFB" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="11,9" Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <TextBlock x:Name="TruthBankHeading" Text="Hardware bank" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Muted}"/>
+                                            <TextBlock x:Name="TruthBankLabel" Text="—" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="TruthBankRaw" Text="—" FontFamily="Consolas" FontSize="12" Foreground="{StaticResource Muted}"/>
+                                            <StackPanel x:Name="TruthLivePanel" Margin="0,7,0,0">
+                                                <TextBlock Text="Live bank 0" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Muted}"/>
+                                                <TextBlock x:Name="TruthLiveLabel" Text="—" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                <TextBlock x:Name="TruthLiveRaw" Text="—" FontFamily="Consolas" FontSize="12" Foreground="{StaticResource Muted}"/>
+                                            </StackPanel>
+                                            <StackPanel x:Name="TruthPendingPanel" Margin="0,7,0,0" Visibility="Collapsed">
+                                                <TextBlock Text="Staged edit" FontSize="12" FontWeight="SemiBold" Foreground="#075D57"/>
+                                                <TextBlock x:Name="TruthPendingLabel" Text="—" FontWeight="SemiBold" Foreground="#075D57" TextWrapping="Wrap"/>
+                                                <TextBlock x:Name="TruthPendingRaw" Text="—" FontFamily="Consolas" FontSize="12" Foreground="#075D57"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <TextBlock Text="Action type" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                    <ComboBox x:Name="EditorActionType" AutomationProperties.Name="Button action type" Margin="0,0,0,10">
+                                        <ComboBoxItem Content="Keyboard" Tag="keyboard"/>
+                                        <ComboBoxItem Content="Mouse" Tag="mouse"/>
+                                        <ComboBoxItem Content="Media" Tag="media"/>
+                                        <ComboBoxItem Content="DPI" Tag="dpi"/>
+                                        <ComboBoxItem Content="DPI Clutch" Tag="dpi_clutch"/>
+                                        <ComboBoxItem Content="Profile" Tag="profile"/>
+                                        <ComboBoxItem Content="Double Click" Tag="double_click"/>
+                                        <ComboBoxItem Content="Hypershift" Tag="hypershift"/>
+                                        <ComboBoxItem Content="Turbo Keyboard" Tag="turbo_keyboard"/>
+                                        <ComboBoxItem Content="Repeat Mouse / Scroll" Tag="repeat_mouse"/>
+                                        <ComboBoxItem Content="Wheel Mode Cycle" Tag="wheel_cycle"/>
+                                        <ComboBoxItem Content="Disabled" Tag="disabled"/>
+                                        <ComboBoxItem Content="Raw Hex" Tag="raw"/>
+                                    </ComboBox>
+
+                                    <!-- Dynamic Editor Sub-panels -->
+                                    <StackPanel x:Name="PanelKeyboard" Visibility="Collapsed" Margin="0,0,0,10">
+                                        <TextBlock Text="Press a shortcut or pick a key" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                        <TextBox x:Name="EditorKeyCapture" AutomationProperties.Name="Key capture input" IsReadOnly="True" Height="36" Padding="8" Background="#F8FBFB" Margin="0,0,0,8" Text="Click here, then press any key or shortcut…"/>
+                                        <TextBlock Text="Key" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                        <ComboBox x:Name="EditorKeyCombo" AutomationProperties.Name="HID key" Margin="0,0,0,8"/>
+                                        <TextBlock Text="Modifiers" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                        <WrapPanel>
+                                            <CheckBox x:Name="ModLCtrl" Content="L Ctrl" Margin="0,0,12,6"/>
+                                            <CheckBox x:Name="ModLShift" Content="L Shift" Margin="0,0,12,6"/>
+                                            <CheckBox x:Name="ModLAlt" Content="L Alt" Margin="0,0,12,6"/>
+                                            <CheckBox x:Name="ModLWin" Content="L Win" Margin="0,0,12,6"/>
+                                            <CheckBox x:Name="ModRCtrl" Content="R Ctrl" Margin="0,0,12,6"/>
+                                            <CheckBox x:Name="ModRShift" Content="R Shift" Margin="0,0,12,6"/>
+                                            <CheckBox x:Name="ModRAlt" Content="R Alt" Margin="0,0,12,6"/>
+                                            <CheckBox x:Name="ModRWin" Content="R Win" Margin="0,0,0,6"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="PanelMouse" Visibility="Collapsed" Margin="0,0,0,10">
+                                        <TextBlock Text="Mouse button or scroll action" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                        <ComboBox x:Name="EditorMouseCombo" AutomationProperties.Name="Mouse action"/>
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="PanelRepeatRate" Visibility="Collapsed" Margin="0,0,0,10">
+                                        <TextBlock Text="Repeat interval / rate (1 = fastest, 255 = slowest slider; up to 65535 raw)" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="74"/></Grid.ColumnDefinitions>
+                                            <Slider x:Name="EditorRateSlider" Minimum="1" Maximum="255" Value="142" IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center"/>
+                                            <TextBox x:Name="EditorRateBox" Grid.Column="2" AutomationProperties.Name="Turbo repeat rate" Height="34" Padding="6" Text="142"/>
+                                        </Grid>
+                                        <TextBlock x:Name="EditorRateHint" Style="{StaticResource Hint}" Margin="0,4,0,0"/>
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="PanelMedia" Visibility="Collapsed" Margin="0,0,0,10">
+                                        <TextBlock Text="Media / consumer action" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                        <ComboBox x:Name="EditorMediaCombo" AutomationProperties.Name="Media action"/>
+                                        <TextBlock x:Name="EditorMediaHint" Style="{StaticResource Hint}" Margin="0,4,0,0" Visibility="Collapsed"/>
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="PanelDpi" Visibility="Collapsed" Margin="0,0,0,10">
+                                        <TextBlock Text="DPI action" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                        <ComboBox x:Name="EditorDpiOpCombo" AutomationProperties.Name="DPI action">
+                                            <ComboBoxItem Content="DPI Stage Up" Tag="1"/>
+                                            <ComboBoxItem Content="DPI Stage Down" Tag="2"/>
+                                            <ComboBoxItem Content="DPI Cycle Up" Tag="6"/>
+                                            <ComboBoxItem Content="DPI Cycle Down" Tag="7"/>
+                                        </ComboBox>
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="PanelDpiClutch" Visibility="Collapsed" Margin="0,0,0,10">
+                                        <TextBlock Text="Clutch DPI (horizontal × vertical, 100–50000)" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <TextBox x:Name="EditorClutchX" AutomationProperties.Name="Clutch horizontal DPI" Height="34" Padding="6" Text="400"/>
+                                            <TextBox x:Name="EditorClutchY" Grid.Column="2" AutomationProperties.Name="Clutch vertical DPI" Height="34" Padding="6" Text="400"/>
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="PanelProfile" Visibility="Collapsed" Margin="0,0,0,10">
+                                        <TextBlock Text="Profile operation" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                        <ComboBox x:Name="EditorProfileOpCombo" AutomationProperties.Name="Profile operation" Margin="0,0,0,8">
+                                            <ComboBoxItem Content="Cycle Onboard Profiles" Tag="op:4"/>
+                                            <ComboBoxItem Content="Profile Up" Tag="op:1"/>
+                                            <ComboBoxItem Content="Profile Down" Tag="op:2"/>
+                                            <ComboBoxItem Content="Profile Cycle Down" Tag="op:5"/>
+                                            <ComboBoxItem Content="Switch to Profile Slot" Tag="slot"/>
+                                        </ComboBox>
+                                        <StackPanel x:Name="EditorProfileSlotPanel" Visibility="Collapsed">
+                                            <TextBlock Text="Target profile slot" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                            <ComboBox x:Name="EditorProfileSlotCombo" AutomationProperties.Name="Target profile slot">
+                                                <ComboBoxItem Content="Slot 1" Tag="1"/>
+                                                <ComboBoxItem Content="Slot 2" Tag="2"/>
+                                                <ComboBoxItem Content="Slot 3" Tag="3"/>
+                                                <ComboBoxItem Content="Slot 4" Tag="4"/>
+                                                <ComboBoxItem Content="Slot 5" Tag="5"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="PanelHypershift" Visibility="Collapsed" Margin="0,0,0,10">
+                                        <TextBlock Text="Hypershift mode" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                        <ComboBox x:Name="EditorHypershiftCombo" AutomationProperties.Name="Hypershift variant">
+                                            <ComboBoxItem Content="Hypershift (0x01)" Tag="1"/>
+                                            <ComboBoxItem Content="Hypershift factory pinky (0x39)" Tag="57"/>
+                                        </ComboBox>
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="PanelDisabled" Visibility="Collapsed" Margin="0,0,0,10">
+                                        <TextBlock Text="Disabled block variant" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                        <ComboBox x:Name="EditorDisabledCombo" AutomationProperties.Name="Disabled variant">
+                                            <ComboBoxItem Content="Disabled (00 00 00 00 00 00 00)" Tag="0"/>
+                                            <ComboBoxItem Content="No action, host-managed (00 01 00 00 00 00 00)" Tag="1"/>
+                                        </ComboBox>
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="PanelInfoOnly" Visibility="Collapsed" Margin="0,0,0,10">
+                                        <TextBlock x:Name="EditorSimpleInfo" Style="{StaticResource Hint}"/>
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="PanelRawHex" Visibility="Collapsed" Margin="0,0,0,10">
+                                        <TextBlock x:Name="EditorRawNote" Text="Enter 7 bytes (14 hex digits, spaces optional)." Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                        <TextBox x:Name="EditorRawHexBox" AutomationProperties.Name="Raw 7-byte hex block" Height="36" Padding="8" FontFamily="Consolas"/>
+                                    </StackPanel>
+
+                                    <!-- Live 7-byte Preview -->
+                                    <Border Background="#F3F7F7" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,2,0,10">
+                                        <StackPanel>
+                                            <TextBlock x:Name="EditorHexPreview" Text="Block: —" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold"/>
+                                            <TextBlock x:Name="EditorDecodedPreview" Text="" Style="{StaticResource Hint}" FontSize="12" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <TextBlock x:Name="EditorValidationError" Visibility="Collapsed" Foreground="#9E3E2C" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,8"/>
+
+                                    <Border x:Name="LeftClickWarningBanner" Visibility="Collapsed" Background="#FDF3E3" BorderBrush="#DFAD5B" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10">
+                                        <TextBlock Text="Safeguard: this bank must retain at least one Standard Left Click. Stage another button as Left Click before applying." TextWrapping="Wrap" Foreground="#6F4400" FontSize="12" FontWeight="SemiBold"/>
+                                    </Border>
+
+                                    <WrapPanel>
+                                        <Button x:Name="StageChangeButton" Content="Stage change" Style="{StaticResource Primary}" Margin="0,0,8,6"/>
+                                        <Button x:Name="RestoreDefaultButton" Content="Restore default" Margin="0,0,8,6"/>
+                                        <Button x:Name="RevertPendingButton" Content="Revert pending" Margin="0,0,0,6"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- Local Profile Library Card -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Local profile library" Style="{StaticResource Heading}"/>
+                                <TextBlock Text="Save snapshots of onboard button banks locally, load them into pending edits, compare diffs, or import/export JSON files." Style="{StaticResource Hint}" Margin="0,0,0,12"/>
+                                <WrapPanel Margin="0,0,0,10">
+                                    <TextBox x:Name="ProfileNameBox" AutomationProperties.Name="Local profile name" Width="210" Height="36" Padding="8" Margin="0,0,8,6" Text="Naga Profile"/>
+                                    <Button x:Name="SaveLocalProfileButton" Content="Save current hardware" Style="{StaticResource Primary}" Margin="0,0,8,6"/>
+                                    <Button x:Name="LoadLocalProfileButton" Content="Load into pending" Margin="0,0,8,6"/>
+                                    <Button x:Name="CompareLocalProfileButton" Content="Compare" Margin="0,0,8,6"/>
+                                    <Button x:Name="DeleteLocalProfileButton" Content="Delete" Margin="0,0,8,6"/>
+                                    <Button x:Name="ImportProfileButton" Content="Import JSON…" Margin="0,0,8,6"/>
+                                    <Button x:Name="ExportProfileButton" Content="Export JSON…" Margin="0,0,0,6"/>
+                                </WrapPanel>
+                                <ListBox x:Name="LocalProfilesList" AutomationProperties.Name="Saved local button profiles" Height="134" BorderBrush="{StaticResource Line}" Background="#F8FBFB" DisplayMemberPath="Summary"/>
+                                <Border x:Name="ProfileCompareBox" Visibility="Collapsed" Background="#F8FBFB" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,12,0,0">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,6">
+                                            <Button x:Name="CloseCompareButton" Content="Close" DockPanel.Dock="Right" MinHeight="28" Padding="10,4"/>
+                                            <TextBlock x:Name="ProfileCompareHeading" Text="Comparison" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                        <TextBox x:Name="ProfileCompareText" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="160" VerticalScrollBarVisibility="Auto" BorderBrush="{StaticResource Line}" Background="White" FontFamily="Consolas" FontSize="12" Padding="8"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
             <TabItem Header="Onboard profiles">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
                     <StackPanel>
@@ -311,7 +893,7 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
-            <TabItem Header="Diagnostics">
+            <TabItem x:Name="DiagnosticsTab" Header="Diagnostics">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
                     <StackPanel>
                         <Grid Margin="0,0,0,14">

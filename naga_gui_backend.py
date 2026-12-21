@@ -5,6 +5,10 @@ import ctypes as c
 import io
 import json
 import re
+import sys
+from pathlib import Path
+
+import naga_buttons as buttons
 from collections import Counter
 from contextlib import ExitStack, contextmanager, redirect_stdout
 from ctypes import wintypes as w
@@ -190,10 +194,83 @@ def power_details(handle):
     }
 
 
+BUTTON_WRITES = ("set-button", "apply-buttons", "reset-buttons")
+LOCAL = ("local-profiles", "local-profile-read", "local-profile-save", "local-profile-delete")
+
+
+def payload(args):
+    if args.payload_file:
+        return json.loads(Path(args.payload_file).read_text(encoding="utf-8-sig"))
+    if args.payload_stdin:
+        return json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
+    return json.loads(args.payload_json) if args.payload_json is not None else {}
+
+
+def save_profile(args, data):
+    if isinstance(data, list):
+        data = {"Buttons": data}
+    if not isinstance(data, dict):
+        raise ValueError("Expected a profile object.")
+    for key, value in (("Id", args.profile_id), ("Name", args.profile_name), ("Notes", args.profile_notes)):
+        if value is not None:
+            data[key] = value
+    return buttons.save_local_profile(data, args.profiles_dir)
+
+
+def offline(args):
+    root = args.profiles_dir
+    result = {}
+    if args.action == "local-profile-read":
+        result["LocalProfile"] = buttons.read_local_profile(args.profile_id, root)
+    elif args.action == "local-profile-save":
+        result["LocalProfile"] = save_profile(args, payload(args))
+    elif args.action == "local-profile-delete":
+        buttons.delete_local_profile(args.profile_id, root)
+    result["LocalProfiles"] = buttons.list_local_profiles(root)
+    return result
+
+
+def button_action(args, handle, connection, state, result):
+    bank = args.from_bank if args.action == "local-profile-save" else args.bank
+    layers = [int(x) for x in args.layers.split(",")] if args.layers else (
+        [args.layer] if args.layer is not None else [0, 1])
+    result.update(Connection=connection, Mode=state[0], Slot=state[1])
+    if args.action in BUTTON_WRITES:
+        options = dict(expected_state=state, sync_live=not args.no_sync_live,
+                       force_no_left_click=args.force_no_left_click, rollback=not args.no_rollback,
+                       profiles_dir=args.profiles_dir)
+        data = payload(args)
+        if args.action == "set-button":
+            if isinstance(data, dict):
+                data = data.get("Binding", data.get("Spec", data))
+            report = buttons.set_button(handle, bank, args.button, args.layer or 0, data, **options)
+        elif args.action == "apply-buttons":
+            if args.profile_id:
+                data = buttons.read_local_profile(args.profile_id, args.profiles_dir)
+            report = buttons.apply_buttons(handle, bank, data, **options)
+        else:
+            ids = [args.button] if args.button is not None else None
+            report = buttons.reset_buttons(handle, bank, layers=layers, button_ids=ids, **options)
+        result["ButtonReport"] = report
+        bank = report["Bank"]
+        layers = (0, 1)
+    mapping = buttons.read_button_map(handle, bank, layers, args.include_live or args.action in BUTTON_WRITES)
+    result["ButtonMap"] = mapping
+    if args.action == "local-profile-save":
+        data = buttons.snapshot_buttons(mapping)
+        if args.include_wheel:
+            data["Wheel"] = naga.wheel_values(handle, bank)
+        if args.include_dpi:
+            data["Dpi"] = performance.decode_stage_bank(
+                performance.read_command(handle, 4, 0x86, 38, bank, echo=1))
+        result["LocalProfile"] = save_profile(args, data)
+        result["LocalProfiles"] = buttons.list_local_profiles(args.profiles_dir)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    writes = ("wheel", "mode", "profile", "set-dpi", "set-poll", "set-idle")
-    parser.add_argument("action", choices=("status", "snapshot", "binding", "v2", "power", "usb", "performance", *writes))
+    writes = ("wheel", "mode", "profile", "set-dpi", "set-poll", "set-idle", *BUTTON_WRITES)
+    parser.add_argument("action", choices=("status", "snapshot", "binding", "v2", "power", "usb", "performance", "buttons", *LOCAL, *writes))
     parser.add_argument("--connection", choices=("wired", "receiver"))
     parser.add_argument("--index", type=int, choices=range(len(naga.WHEEL_SETTINGS)))
     parser.add_argument("--value", type=int)
@@ -201,10 +278,30 @@ def main():
     parser.add_argument("--expected-mode", type=int)
     parser.add_argument("--expected-slot", type=int)
     parser.add_argument("--live", action="store_true")
+    for name in ("bank", "button", "from-bank"):
+        parser.add_argument("--" + name, type=lambda value: int(value, 0))
+    parser.add_argument("--layer", type=int, choices=(0, 1))
+    for name in ("layers", "profile-id", "profile-name", "profile-notes", "profiles-dir"):
+        parser.add_argument("--" + name)
+    for name in ("include-live", "no-sync-live", "force-no-left-click", "no-rollback",
+                 "include-wheel", "include-dpi"):
+        parser.add_argument("--" + name, action="store_true")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--payload-json")
+    source.add_argument("--payload-file")
+    source.add_argument("--payload-stdin", action="store_true")
     args = parser.parse_args()
     message = io.StringIO()
-    usb = usb_inventory()
     action = args.action
+    result = {}
+    if action in LOCAL and (action != "local-profile-save" or args.from_bank is None):
+        try:
+            result = offline(args)
+        except (RuntimeError, OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            result = {"Error": str(exc)}
+        print(json.dumps(result))
+        return
+    usb = usb_inventory()
     if action == "usb":
         print(json.dumps({"Usb": usb}))
         return
@@ -216,51 +313,57 @@ def main():
             if mutation:
                 if state != (args.expected_mode, args.expected_slot):
                     raise RuntimeError("The device mode or selected slot changed. Refresh before changing settings.")
-            if action == "wheel":
-                if args.index is None:
-                    raise RuntimeError("Select a wheel setting.")
-                setting = naga.WHEEL_SETTINGS[args.index]
-                valid = range(1, 8) if setting == naga.WHEEL_CYCLE else setting[3]
-                if args.value not in valid or (args.live and args.index not in (1, 2, 3, 4)):
-                    raise RuntimeError("The selected value or write target is unavailable for this setting.")
-                naga.change_wheel(handle, setting, args.value, args.live)
-            elif action == "mode":
-                if args.value not in naga.DEVICE_MODES.values():
-                    raise RuntimeError("Select Normal or Driver mode.")
-                naga.change_state(handle, mode=args.value)
-            elif action == "profile":
-                naga.change_state(handle, profile=args.value)
-            elif action == "set-dpi":
-                try:
-                    stages = []
-                    for row in (args.stages or "").split(","):
-                        stage_id, x, y = (int(value) for value in row.split(":"))
-                        stages.append({"Id": stage_id, "X": x, "Y": y})
-                except ValueError as exc:
-                    raise RuntimeError("Provide DPI stages as ID:X:Y entries.") from exc
-                print(performance.set_stages(handle, state[1], args.value, stages))
-            elif action == "set-poll":
-                print(performance.set_polling(handle, args.value))
-            elif action == "set-idle":
-                print(performance.set_idle(handle, args.value))
-            settings = action in ("performance", "set-dpi", "set-poll", "set-idle")
-            result = snapshot(handle, connection, action == "snapshot" or (mutation and not settings),
-                              None if mutation else state)
-            if mutation and (result["Mode"], result["Slot"]) != state and settings:
-                raise RuntimeError("The selected mode or slot changed during the operation. Refresh before trying again.")
-            if settings:
-                result["Performance"] = performance.read_performance(handle, result["Slot"])
-            if action == "binding":
-                if args.value is None or not 1 <= args.value <= 255:
-                    raise RuntimeError("Enter a button ID between 1 and 255.")
-                result["Bindings"] = button_bindings(handle, args.value)
-            elif action == "v2":
-                status, payload = naga.query(handle, 0x15, 0x87, 9)
-                message.write(f"V2 wheel list read: status 0x{status:02x}, data {payload.hex(' ')}")
-            elif action == "power":
-                result["Power"] = power_details(handle)
-    except (RuntimeError, OSError) as exc:
-        result = {"Error": str(exc)}
+            if action in (*BUTTON_WRITES, "buttons", "local-profile-save"):
+                button_action(args, handle, connection, state, result)
+            else:
+                if action == "wheel":
+                    if args.index is None:
+                        raise RuntimeError("Select a wheel setting.")
+                    setting = naga.WHEEL_SETTINGS[args.index]
+                    valid = range(1, 8) if setting == naga.WHEEL_CYCLE else setting[3]
+                    if args.value not in valid or (args.live and args.index not in (1, 2, 3, 4)):
+                        raise RuntimeError("The selected value or write target is unavailable for this setting.")
+                    naga.change_wheel(handle, setting, args.value, args.live)
+                elif action == "mode":
+                    if args.value not in naga.DEVICE_MODES.values():
+                        raise RuntimeError("Select Normal or Driver mode.")
+                    naga.change_state(handle, mode=args.value)
+                elif action == "profile":
+                    naga.change_state(handle, profile=args.value)
+                elif action == "set-dpi":
+                    try:
+                        stages = []
+                        for row in (args.stages or "").split(","):
+                            stage_id, x, y = (int(value) for value in row.split(":"))
+                            stages.append({"Id": stage_id, "X": x, "Y": y})
+                    except ValueError as exc:
+                        raise RuntimeError("Provide DPI stages as ID:X:Y entries.") from exc
+                    print(performance.set_stages(handle, state[1], args.value, stages))
+                elif action == "set-poll":
+                    print(performance.set_polling(handle, args.value))
+                elif action == "set-idle":
+                    print(performance.set_idle(handle, args.value))
+                settings = action in ("performance", "set-dpi", "set-poll", "set-idle")
+                result = snapshot(handle, connection, action == "snapshot" or (mutation and not settings),
+                                  None if mutation else state)
+                if mutation and (result["Mode"], result["Slot"]) != state and settings:
+                    raise RuntimeError("The selected mode or slot changed during the operation. Refresh before trying again.")
+                if settings:
+                    result["Performance"] = performance.read_performance(handle, result["Slot"])
+                if action == "binding":
+                    if args.value is None or not 1 <= args.value <= 255:
+                        raise RuntimeError("Enter a button ID between 1 and 255.")
+                    result["Bindings"] = button_bindings(handle, args.value)
+                elif action == "v2":
+                    status, payload = naga.query(handle, 0x15, 0x87, 9)
+                    message.write(f"V2 wheel list read: status 0x{status:02x}, data {payload.hex(' ')}")
+                elif action == "power":
+                    result["Power"] = power_details(handle)
+    except (RuntimeError, OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        result = {key: result[key] for key in ("ButtonReport",) if key in result}
+        result["Error"] = str(exc)
+        if isinstance(exc, buttons.ButtonOperationError):
+            result["ButtonReport"] = exc.report
     result["Message"] = message.getvalue().strip()
     result["Usb"] = usb
     print(json.dumps(result))

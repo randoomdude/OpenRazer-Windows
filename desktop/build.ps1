@@ -17,6 +17,8 @@ $references = @(
     (Join-Path $wpf 'WindowsBase.dll')
     (Join-Path $framework 'System.Xaml.dll')
     (Join-Path $framework 'System.Web.Extensions.dll')
+    (Join-Path $framework 'System.Windows.Forms.dll')
+    (Join-Path $framework 'System.Drawing.dll')
 ) | ForEach-Object { "/reference:$_" }
 
 $options = @(
@@ -28,16 +30,19 @@ $options = @(
     "/out:$exe"
     "/resource:$(Join-Path $PSScriptRoot 'NagaDesk.xaml'),NagaDesk.xaml"
     (Join-Path $PSScriptRoot 'NagaDesk.cs')
+    (Join-Path $PSScriptRoot 'ButtonCodec.cs')
     (Join-Path $PSScriptRoot 'RawMouse.cs')
     (Join-Path $PSScriptRoot 'ReconnectTest.cs')
     (Join-Path $PSScriptRoot 'WheelMeasurement.cs')
+    (Join-Path $PSScriptRoot 'ScrollEngine.cs')
+    (Join-Path $PSScriptRoot 'TrayHelper.cs')
 )
 & $compiler @options @references
 if ($LASTEXITCODE -ne 0) {
     throw 'The desktop application did not compile.'
 }
 
-foreach ($file in 'naga_scroll_probe.py', 'naga_gui_backend.py', 'naga_performance.py', 'capture_naga_usb.ps1') {
+foreach ($file in 'naga_scroll_probe.py', 'naga_gui_backend.py', 'naga_performance.py', 'naga_buttons.py', 'capture_naga_usb.ps1') {
     Copy-Item -LiteralPath (Join-Path $repo $file) -Destination $destinationPath -Force
 }
 

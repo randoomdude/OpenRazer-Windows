@@ -10,7 +10,7 @@ OpenRazer provides Linux drivers and protocol references. The Windows utility in
 
 ## Coverage audit
 
-**December 5, 2026.** The initial wheel and profile investigation has **15 verified checks out of 18 (83%)**. The latest pass verified the selected onboard slot, live and saved remap, and actual Windows key output after moving the receiver to a second PC. Each check counts once and a pass requires evidence from the Windows test mouse.
+**December 13, 2026.** The wheel and profile investigation now has **16 verified checks out of 18 (89%)**. Check 13 was closed for the tested Synapse build and V2 protocol using a calibrated live USBPcap capture on the V3 receiver (`1532:00E8`) alongside positive-control replays of the V2 captures. USBPcap is now active on this PC (`\\.\USBPcap3` decoded 122 checksum-valid 90-byte V3 feature reports with zero errors), unblocking the remaining Check 18 Synapse startup/reconnect attribution capture. Each check counts once and a pass requires evidence from the Windows test mouse.
 
 | # | Check | Status |
 | --- | --- | --- |
@@ -26,12 +26,12 @@ OpenRazer provides Linux drivers and protocol references. The Windows utility in
 | 10 | Switch Normal and Driver mode and verify the original slot, including firmware fallback | Verified over the receiver |
 | 11 | Read a known thumb button's live and saved assignments across slots | Verified over the receiver |
 | 12 | Measure actual scroll deltas and where Smart-Reel changes the wheel's behavior | Partial. Two slow Tactile trials produced `+120` per notch. Timed tests at levels 0, 2, and 4 correlated Free-Spin transitions with Windows wheel input. The physical trigger speed has not been measured. |
-| 13 | Establish whether the V3 supports V2-style adjustable detent counts, tension, or custom force curves | Partial. Local V2 hardware returned a populated wheel profile list and selected position. The same V2 reads returned empty values on the V3. Undocumented V3 firmware behavior remains open. |
+| 13 | Establish whether the V3 supports V2-style adjustable detent counts, tension, or custom force curves | Verified (unavailable on tested V3 / Synapse build). Local wired V2 (`1532:00A7`) returned an active stage and five profiles (`15:80`, `15:87`), and all three public V2 captures decoded `15:00`/`15:80`/`15:03`/`15:04`/`15:07` with zero errors through `decode_naga_usbpcap.py`. On the V3 receiver (`1532:00E8`) under calibrated USBPcap (`\\.\USBPcap3`, 113 valid bodies), supported V3 reads (`02:B0`, `15:8B`) succeeded on the same handle while all eight V2 haptic reads (`15:80`–`15:87`) returned zero-filled payloads, and Synapse's V3 middleware registers only presets and assists. |
 | 14 | Verify the actual Windows key events from the same remapped button in both Normal and Driver mode | Verified over the receiver. Slot 2 button 1 sent Right Arrow in Normal mode, digit `1` in Driver mode, and Right Arrow on returning to Normal. The live and saved readbacks were Right Arrow throughout. |
 | 15 | Verify wired USB enumeration, readback, and settings persistence across a cable reconnect on this PC | Verified with Synapse running. Windows recorded cable removal and reappearance. The slot, mode, wheel settings, and selected button readback matched before and after. |
 | 16 | Verify slot and mode behavior after wireless sleep/wake and a cold power cycle | Verified with Synapse exited. Both the 60-second sleep/wake and an OFF/ON cycle changed Driver to Normal while retaining slot 2 and its live and saved readbacks. |
 | 17 | Verify a saved slot and its effective remap after moving the mouse to a second PC | Verified over the same 2.4 GHz receiver with Synapse closed. Nitro read Normal mode and slot 2. Both binding banks read Right Arrow, and pressing thumb button 1 sent Right Arrow to Windows. |
-| 18 | Capture and attribute the commands Synapse sends during a reconnect or resume | Partial. Synapse's resume handler requests device mode. A controlled `00:04` write reproduced the slot-1 fallback by itself. The live USB command sequence remains unverified. |
+| 18 | Capture and attribute the commands Synapse sends during a reconnect or resume | Partial (unblocked). Synapse's resume handler requests device mode, and a controlled `00:04` write reproduced the slot-1 fallback. USBPcap is now live (`\\.\USBPcap3` calibrated with 122 valid 90-byte V3 feature reports and IRP/mailbox pairing). Controlled Synapse exit/startup and reconnect captures are ready to run. |
 
 Rows 1–6 cover the six wheel setting groups currently implemented in Naga Desk. The readbacks verify the firmware accepted the values on the tested receiver. Row 12 requires measuring the effect on real input, and row 13 is an investigation into a capability Razer documents for the V2 Pro. Keep row 13 separate when measuring parity with the official **V3** feature set.
 
@@ -95,6 +95,10 @@ For the OFF/ON cycle, Driver mode and slot 2 were reestablished. With the physic
 On the receiver in Normal mode and slot 2, with Tactile selected and both assists off, the operator performed two trials of six slow forward notches. Windows Raw Input recorded six reports of `+120` in each trial, for `+720` total. The intervals from the first report to the last were 3.623 and 3.999 seconds. The app filters mouse wheel reports to the V3 USB IDs and summarizes vertical reports separately from click events. [Microsoft Raw Input wheel values](https://learn.microsoft.com/windows/win32/api/winuser/ns-winuser-rawmouse).
 
 The live Smart-Reel toggle was then enabled at level `2` with scroll acceleration still off. During the operator's wheel tests, the app's hardware monitor logged Free-Spin twice, with Tactile back in the next sample each time. One later flick did not noticeably coast. The monitor samples every three seconds. Short transitions can fall between samples, and wheel delta timing alone cannot establish the mechanical trigger speed. The original live wheel settings and pre-test mode, slot, and idle timer were restored and read back.
+
+#### Synapse scroll-lines behavior and NagaDesk Staged Scroll (December 21)
+
+Inspection of the cached V3 Pro Synapse middleware (`work/synapse-assets/naga-v3-middleware.js`) confirmed that hardware scroll acceleration (`02:16`/`02:22`) is scoped to Free-Spin only and that no firmware command exposes staged per-tick line multipliers in Precision Tactile. For smooth/high-resolution browser scrolling, Synapse itself calls Windows `getWheelScrollLines` / `setWheelScrollLines(1)`. NagaDesk therefore implements staged Precision Tactile acceleration and general scroll tweaks in user mode (`desktop/ScrollEngine.cs`, dedicated `WH_MOUSE_LL` + `SetWinEventHook` + Raw Input thread, zero unsigned/kernel drivers), defaulting to tick 1 = 1 line, ticks 2–8 = 2 lines, ticks 9–16 = 3 lines, and +1 line every 6 ticks up to 16 lines/tick with session-only `SPI_SETWHEELSCROLLLINES` (`SPIF_SENDCHANGE`) restoration.
 
 #### December 7 timing trials
 
@@ -169,7 +173,7 @@ All IDs below are hexadecimal.
 | Smart-Reel level | `02` | `A3` | `23` | Value `00` through `04`. |
 | Wheel-button cycle | `15` | `8B` | `0B` | Enabled-mode mask. `01` Tactile, `02` Free-Spin, `04` Precision Tactile. `07` enables all three. |
 | Button inventory | `02` | `84` | | Count followed by button IDs. |
-| Button assignment | `02` | `8C` | | Bank, button ID, layer, and a function block. This utility only reads assignments. |
+| Button assignment | `02` | `8C` | `0C` | Bank, button ID, layer (`00` Standard / `01` Hypershift), and 7-byte function block. Note: `02:8C` reply byte 2 is a stored flag (not a layer echo), while bytes 3–9 return distinct Standard and Hypershift blocks. Naga Desk now reads all 33 buttons and supports guarded writes (`02:0C`) with Left Click protection, readback verification, rollback, and local JSON profiles. |
 | Current DPI | `04` | `85` | | Live bank and big-endian horizontal and vertical DPI. |
 | DPI stages | `04` | `86` | `06` | Bank, active stage ID, count, and seven-byte records containing stage ID and independent X/Y values. |
 | Standard USB polling | `00` | `85` | `05` | Codes `01`, `02`, and `08` denote the editor's 1000, 500, and 125 Hz settings. This field is the configured rate. |
