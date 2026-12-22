@@ -3702,6 +3702,7 @@ namespace NagaDesk
             Check("BypassCtrlZoomToggle").Click += delegate { ApplyLiveScrollConfigChange(); };
             Check("ReverseHorizontalToggle").Click += delegate { ApplyLiveScrollConfigChange(); };
             Check("MinimizeToTrayToggle").Click += delegate { ApplyLiveScrollConfigChange(); };
+            Combo("ScrollInjectionModePicker").SelectionChanged += delegate { if (!syncingScrollUi) ApplyLiveScrollConfigChange(); };
 
             string[] liveTextBoxes = {
                 "RampStartTickBox", "RampEveryTicksBox", "RampStepLinesBox", "MaxLinesPerTickBox",
@@ -3908,6 +3909,20 @@ namespace NagaDesk
 
                 Find<TextBox>("ExcludedProcessesBox").Text = scrollConfig.ExcludedProcesses ?? "";
                 Check("MinimizeToTrayToggle").IsChecked = scrollConfig.MinimizeToTray;
+
+                string injectionMode = String.IsNullOrEmpty(scrollConfig.InjectionMode) ? "auto" : scrollConfig.InjectionMode.Trim();
+                ComboBox injectionPicker = Combo("ScrollInjectionModePicker");
+                injectionPicker.SelectedIndex = 0;
+                for (int i = 0; i < injectionPicker.Items.Count; i++)
+                {
+                    var injectionItem = injectionPicker.Items[i] as ComboBoxItem;
+                    if (injectionItem != null && injectionItem.Tag != null
+                        && String.Equals((string)injectionItem.Tag, injectionMode, StringComparison.OrdinalIgnoreCase))
+                    {
+                        injectionPicker.SelectedIndex = i;
+                        break;
+                    }
+                }
             }
             finally
             {
@@ -3966,6 +3981,8 @@ namespace NagaDesk
             scrollConfig.HorizontalMultiplier = Math.Round(Find<Slider>("HorizontalMultSlider").Value, 2);
             scrollConfig.ExcludedProcesses = (Find<TextBox>("ExcludedProcessesBox").Text ?? "").Trim();
             scrollConfig.MinimizeToTray = Check("MinimizeToTrayToggle").IsChecked == true;
+            string injectionMode = Tag("ScrollInjectionModePicker");
+            scrollConfig.InjectionMode = String.IsNullOrEmpty(injectionMode) ? "auto" : injectionMode.Trim();
         }
 
         private void ApplyLiveScrollConfigChange()
@@ -4109,6 +4126,14 @@ namespace NagaDesk
                 pill.BorderBrush = AmberBorder;
                 pillText.Foreground = AmberInk;
                 stateLabel = "Bypassed (" + snap.ExcludedProcess + ")";
+            }
+            else if (stateLabel.StartsWith("Pass-through", StringComparison.OrdinalIgnoreCase)
+                || stateLabel.IndexOf("fallback", StringComparison.OrdinalIgnoreCase) >= 0
+                || !String.IsNullOrEmpty(scrollHost.LastError))
+            {
+                pill.Background = AmberBg;
+                pill.BorderBrush = AmberBorder;
+                pillText.Foreground = AmberInk;
             }
             else
             {
