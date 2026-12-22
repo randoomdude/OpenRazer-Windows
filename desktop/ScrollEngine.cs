@@ -46,6 +46,7 @@ namespace NagaDesk
         public double HorizontalMultiplier { get; set; }
         public bool ShiftVerticalToHorizontal { get; set; }
         public bool BypassWhenCtrlHeld { get; set; }
+        public bool PauseWhenRemoteKvmActive { get; set; }
         public string ExcludedProcesses { get; set; }
         public bool MinimizeToTray { get; set; }
         public string InjectionMode { get; set; }
@@ -66,7 +67,7 @@ namespace NagaDesk
             ResetOnDirectionChange = NagaOnly = ActiveInPrecisionTactile = ActiveInTactile = true;
             // Free-Spin intentionally defaults to false so Razer's native hardware acceleration runs there.
             ActiveInFreeSpin = false;
-            ActiveWhenModeUnknown = AutoSetWindowsLinesToOne = BypassWhenCtrlHeld = true;
+            ActiveWhenModeUnknown = AutoSetWindowsLinesToOne = BypassWhenCtrlHeld = PauseWhenRemoteKvmActive = true;
             MinimizeToTray = false;
             InjectionMode = "auto";
             ExcludedProcesses = "";
@@ -243,6 +244,7 @@ namespace NagaDesk
                 if (TryGetDouble(dict, "HorizontalMultiplier", out d)) c.HorizontalMultiplier = d;
                 if (TryGetBool(dict, "ShiftVerticalToHorizontal", out b)) c.ShiftVerticalToHorizontal = b;
                 if (TryGetBool(dict, "BypassWhenCtrlHeld", out b)) c.BypassWhenCtrlHeld = b;
+                if (TryGetBool(dict, "PauseWhenRemoteKvmActive", out b)) c.PauseWhenRemoteKvmActive = b;
                 if (dict.TryGetValue("ExcludedProcesses", out strObj) && strObj is string) c.ExcludedProcesses = (string)strObj;
                 if (dict.TryGetValue("InjectionMode", out strObj) && strObj is string) c.InjectionMode = (string)strObj;
                 if (TryGetBool(dict, "MinimizeToTray", out b)) c.MinimizeToTray = b;
@@ -524,6 +526,107 @@ namespace NagaDesk
         }
     }
 
+    public sealed class RemoteKvmDetector
+    {
+        public const int TriggerMoves = 3;
+        public const int TriggerDistance = 8;
+
+        private readonly object sync = new object();
+        private bool hasLastCursor;
+        private int lastX;
+        private int lastY;
+        private int frozenMoves;
+        private int frozenDistance;
+        private bool isRemoteActive;
+
+        public bool IsRemoteActive
+        {
+            get
+            {
+                lock (sync) { return isRemoteActive; }
+            }
+        }
+
+        public static bool IsEdgeClamped(int x, int y, int dx, int dy,
+            int left, int top, int right, int bottom)
+        {
+            bool xClamped = dx == 0 || (dx < 0 && x <= left) || (dx > 0 && x >= right - 1);
+            bool yClamped = dy == 0 || (dy < 0 && y <= top) || (dy > 0 && y >= bottom - 1);
+            return xClamped && yClamped;
+        }
+
+        public bool IsCursorStationary(int cursorX, int cursorY)
+        {
+            lock (sync)
+            {
+                return hasLastCursor && cursorX == lastX && cursorY == lastY;
+            }
+        }
+
+        public void OnRelativeMove(int cursorX, int cursorY, int dx, int dy,
+            int monLeft, int monTop, int monRight, int monBottom)
+        {
+            if (dx == 0 && dy == 0)
+                return;
+            lock (sync)
+            {
+                if (!hasLastCursor || cursorX != lastX || cursorY != lastY)
+                {
+                    hasLastCursor = true;
+                    lastX = cursorX;
+                    lastY = cursorY;
+                    frozenMoves = 0;
+                    frozenDistance = 0;
+                    isRemoteActive = false;
+                    return;
+                }
+                if (IsEdgeClamped(cursorX, cursorY, dx, dy, monLeft, monTop, monRight, monBottom))
+                {
+                    if (!isRemoteActive)
+                    {
+                        frozenMoves = 0;
+                        frozenDistance = 0;
+                    }
+                    return;
+                }
+                if (frozenMoves < Int32.MaxValue)
+                    frozenMoves++;
+                long dist = (long)frozenDistance + Math.Abs((long)dx) + Math.Abs((long)dy);
+                frozenDistance = dist > Int32.MaxValue ? Int32.MaxValue : (int)dist;
+                if (frozenMoves >= TriggerMoves && frozenDistance >= TriggerDistance)
+                    isRemoteActive = true;
+            }
+        }
+
+        public void OnWheelCursor(int cursorX, int cursorY)
+        {
+            lock (sync)
+            {
+                if (hasLastCursor && (cursorX != lastX || cursorY != lastY))
+                {
+                    lastX = cursorX;
+                    lastY = cursorY;
+                    frozenMoves = 0;
+                    frozenDistance = 0;
+                    isRemoteActive = false;
+                }
+            }
+        }
+
+        public void Reset()
+        {
+            lock (sync)
+            {
+                hasLastCursor = false;
+                lastX = 0;
+                lastY = 0;
+                frozenMoves = 0;
+                frozenDistance = 0;
+                isRemoteActive = false;
+            }
+        }
+    }
+
     public sealed class ScrollHookHost : IDisposable
     {
         private sealed class Settings
@@ -568,6 +671,7 @@ namespace NagaDesk
             internal readonly object InjectLock = new object();
             internal readonly Queue<PendingInjection> InjectQueue = new Queue<PendingInjection>();
             internal readonly Dictionary<IntPtr, bool> Devices = new Dictionary<IntPtr, bool>();
+            internal readonly RemoteKvmDetector KvmDetector = new RemoteKvmDetector();
             internal IntPtr Buffer;
             internal Thread Worker;
             internal volatile Thread Injector;
@@ -883,6 +987,7 @@ namespace NagaDesk
             finally
             {
                 running = false;
+                ctx.KvmDetector.Reset();
                 if (hook != IntPtr.Zero) UnhookWindowsHookEx(hook);
                 if (winEvent != IntPtr.Zero) UnhookWinEvent(winEvent);
                 if (input && Interlocked.CompareExchange(ref rawInputOwned, 0, 1) == 1)
@@ -940,6 +1045,34 @@ namespace NagaDesk
             // WH_MOUSE_LL can precede WM_INPUT. The first tick after switching mice
             // can use the previous device. Assume Naga until the first physical packet.
             lastPhysicalMouseIsNaga = naga;
+            ushort moveFlags = unchecked((ushort)Marshal.ReadInt16(buffer, (int)header));
+            if ((moveFlags & 1) == 0)
+            {
+                int dx = Marshal.ReadInt32(buffer, (int)header + 12);
+                int dy = Marshal.ReadInt32(buffer, (int)header + 16);
+                if (dx != 0 || dy != 0)
+                {
+                    POINT pt;
+                    if (GetCursorPos(out pt))
+                    {
+                        if (ctx.KvmDetector.IsCursorStationary(pt.x, pt.y))
+                        {
+                            IntPtr hMon = MonitorFromPoint(pt, 2);
+                            MONITORINFO mi = new MONITORINFO();
+                            mi.cbSize = (uint)Marshal.SizeOf(typeof(MONITORINFO));
+                            if (hMon != IntPtr.Zero && GetMonitorInfoW(hMon, ref mi))
+                            {
+                                ctx.KvmDetector.OnRelativeMove(pt.x, pt.y, dx, dy,
+                                    mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom);
+                            }
+                        }
+                        else
+                        {
+                            ctx.KvmDetector.OnRelativeMove(pt.x, pt.y, dx, dy, 0, 0, 0, 0);
+                        }
+                    }
+                }
+            }
             ushort flags = unchecked((ushort)Marshal.ReadInt16(buffer, (int)header + 4));
             Action<ushort, short, long> callback = observer;
             if (naga && flags != 0 && callback != null)
@@ -996,6 +1129,7 @@ namespace NagaDesk
 
         private bool HandleWheel(RunContext ctx, int delta, bool horizontal, int cursorX, int cursorY)
         {
+            ctx.KvmDetector.OnWheelCursor(cursorX, cursorY);
             Settings currentSettings = settings;
             ScrollConfig c = currentSettings.Config;
             StagedScrollCalculator calc = calculator;
@@ -1003,8 +1137,10 @@ namespace NagaDesk
             bool allowed = current == 0 ? c.ActiveInTactile : current == 1 ? c.ActiveInFreeSpin :
                 current == 2 ? c.ActiveInPrecisionTactile : c.ActiveWhenModeUnknown;
             string process = currentSettings.Excluded.Count == 0 ? "" : currentForegroundProcess;
+            bool remoteKvm = c.PauseWhenRemoteKvmActive && ctx.KvmDetector.IsRemoteActive;
             string pause = c.NagaOnly && !lastPhysicalMouseIsNaga ? "Paused (other mouse)" :
                 !allowed ? "Paused (wheel mode)" : currentSettings.Excluded.Contains(process) ? "Excluded process" : null;
+            if (pause == null && remoteKvm) pause = "Paused (Remote / MWB)";
             bool ctrl = (GetAsyncKeyState(0x11) & 0x8000) != 0;
             bool shift = (GetAsyncKeyState(0x10) & 0x8000) != 0;
             if (ctx.Injector != null && !ctx.SendInputStalled)
@@ -1108,6 +1244,19 @@ namespace NagaDesk
             public int x, y;
         }
         [StructLayout(LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int left, top, right, bottom;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MONITORINFO
+        {
+            public uint cbSize;
+            public RECT rcMonitor;
+            public RECT rcWork;
+            public uint dwFlags;
+        }
+        [StructLayout(LayoutKind.Sequential)]
         private struct MSLLHOOKSTRUCT
         {
             public int x, y;
@@ -1170,6 +1319,12 @@ namespace NagaDesk
         private static extern bool PostThreadMessageW(uint thread, uint msg, IntPtr wp, IntPtr lp);
         [DllImport("user32.dll", ExactSpelling = true)]
         private static extern IntPtr WindowFromPoint(POINT pt);
+        [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+        private static extern bool GetCursorPos(out POINT pt);
+        [DllImport("user32.dll", ExactSpelling = true)]
+        private static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+        private static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFO lpmi);
         [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
         private static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
         [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
@@ -1323,8 +1478,11 @@ namespace NagaDesk
                 File.WriteAllText(tempCfg, "{\"SchemaVersion\":1,\"PresetName\":\"Precision Staged\"}");
                 ScrollConfig partial = ScrollConfig.Load(tempCfg);
                 Check(partial.InjectionMode == "auto", "partial JSON injection mode");
-                File.WriteAllText(tempCfg, "{\"SchemaVersion\":1,\"InjectionMode\":\"sendinput\"}");
-                Check(ScrollConfig.Load(tempCfg).InjectionMode == "sendinput", "JSON injection mode");
+                Check(partial.PauseWhenRemoteKvmActive, "partial JSON PauseWhenRemoteKvmActive defaults true");
+                File.WriteAllText(tempCfg, "{\"SchemaVersion\":1,\"InjectionMode\":\"sendinput\",\"PauseWhenRemoteKvmActive\":false}");
+                ScrollConfig explicitCfg = ScrollConfig.Load(tempCfg);
+                Check(explicitCfg.InjectionMode == "sendinput", "JSON injection mode");
+                Check(!explicitCfg.PauseWhenRemoteKvmActive, "JSON PauseWhenRemoteKvmActive false");
                 Check(partial.ResetTimeoutMs == 350 && partial.MaxLinesPerTick == 16.0 && partial.HorizontalMultiplier == 1.0,
                     "partial JSON keeps defaults");
             }
@@ -1332,6 +1490,66 @@ namespace NagaDesk
             {
                 if (File.Exists(tempCfg)) File.Delete(tempCfg);
             }
+
+            // Remote KVM / Mouse Without Borders detector self-tests.
+            RemoteKvmDetector kvm = new RemoteKvmDetector();
+            // 1. Normal local movement never triggers remote mode.
+            for (int i = 0; i < 10; i++)
+                kvm.OnRelativeMove(500 + i * 5, 400 + i * 2, 5, 2, 0, 0, 2048, 1152);
+            Check(!kvm.IsRemoteActive, "local movement stays local");
+
+            // 2. Monitor-edge and non-rectangular virtual screen edge clamping never trigger.
+            kvm.Reset();
+            kvm.OnRelativeMove(2047, 50, 5, 0, 0, 0, 2048, 1152);
+            for (int i = 0; i < 10; i++)
+                kvm.OnRelativeMove(2047, 50, 8, 0, 0, 0, 2048, 1152);
+            Check(!kvm.IsRemoteActive, "DISPLAY1 right edge clamp stays local");
+
+            kvm.Reset();
+            kvm.OnRelativeMove(2500, 112, 0, -5, 2048, 112, 3328, 1136);
+            for (int i = 0; i < 10; i++)
+                kvm.OnRelativeMove(2500, 112, 0, -8, 2048, 112, 3328, 1136);
+            Check(!kvm.IsRemoteActive, "DISPLAY2 top edge clamp stays local");
+
+            kvm.Reset();
+            kvm.OnRelativeMove(0, 0, -4, -4, 0, 0, 2048, 1152);
+            for (int i = 0; i < 10; i++)
+                kvm.OnRelativeMove(0, 0, -6, -6, 0, 0, 2048, 1152);
+            Check(!kvm.IsRemoteActive, "corner clamp stays local");
+
+            // 3. Stationary cursor with zero relative moves (e.g. SPI_GETMOUSEVANISH typing) never triggers.
+            kvm.Reset();
+            kvm.OnRelativeMove(1024, 576, 1, 0, 0, 0, 2048, 1152);
+            for (int i = 0; i < 10; i++)
+                kvm.OnRelativeMove(1024, 576, 0, 0, 0, 0, 2048, 1152);
+            Check(!kvm.IsRemoteActive, "zero relative moves stay local");
+
+            // 4. Frozen cursor (MWB parked at primary center) with >= 3 moves & >= 8 distance triggers remote.
+            kvm.Reset();
+            kvm.OnRelativeMove(1024, 576, 2, 0, 0, 0, 2048, 1152);
+            kvm.OnRelativeMove(1024, 576, 3, 0, 0, 0, 2048, 1152);
+            kvm.OnRelativeMove(1024, 576, 3, 0, 0, 0, 2048, 1152);
+            Check(!kvm.IsRemoteActive, "below trigger threshold stays local");
+            kvm.OnRelativeMove(1024, 576, 3, 0, 0, 0, 2048, 1152);
+            Check(kvm.IsRemoteActive, "frozen cursor relative movement triggers remote");
+
+            // 5. PauseWhenRemoteKvmActive = false opt-out does not pause even when detector is active.
+            ScrollConfig optOut = new ScrollConfig();
+            optOut.PauseWhenRemoteKvmActive = false;
+            Check(!(optOut.PauseWhenRemoteKvmActive && kvm.IsRemoteActive), "PauseWhenRemoteKvmActive opt-out");
+
+            // 6. Instant 0-tick resume when wheel arrives at a moved cursor position.
+            kvm.OnWheelCursor(1025, 576);
+            Check(!kvm.IsRemoteActive, "instant resume on wheel cursor move");
+
+            // 7. Re-trigger and confirm instant resume on relative move with cursor change.
+            kvm.OnRelativeMove(1024, 576, 4, 0, 0, 0, 2048, 1152);
+            kvm.OnRelativeMove(1024, 576, 4, 0, 0, 0, 2048, 1152);
+            kvm.OnRelativeMove(1024, 576, 4, 0, 0, 0, 2048, 1152);
+            kvm.OnRelativeMove(1024, 576, 4, 0, 0, 0, 2048, 1152);
+            Check(kvm.IsRemoteActive, "re-trigger remote");
+            kvm.OnRelativeMove(1030, 576, 6, 0, 0, 0, 2048, 1152);
+            Check(!kvm.IsRemoteActive, "instant resume on relative cursor move");
         }
     }
 }
