@@ -435,9 +435,6 @@
                                         <CheckBox x:Name="ReverseVerticalToggle" Content="Reverse / natural vertical scroll" Margin="0,0,0,7"/>
                                         <CheckBox x:Name="ShiftHorizontalToggle" Content="Shift + Wheel scrolls horizontally" Margin="0,0,0,7"/>
                                         <CheckBox x:Name="BypassCtrlZoomToggle" Content="Keep Ctrl + Wheel zoom unscaled" Margin="0,0,0,7"/>
-                                        <CheckBox x:Name="PauseRemoteKvmToggle" Margin="0,0,0,7">
-                                            <TextBlock Text="Pass through when cursor is on another PC (Mouse Without Borders / KVM)" TextWrapping="Wrap"/>
-                                        </CheckBox>
                                         <CheckBox x:Name="ReverseHorizontalToggle" Content="Reverse horizontal / tilt scroll" Margin="0,0,0,10"/>
 
                                         <Grid Margin="0,0,0,10">

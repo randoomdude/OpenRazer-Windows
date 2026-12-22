@@ -3700,7 +3700,6 @@ namespace NagaDesk
             Check("ReverseVerticalToggle").Click += delegate { ApplyLiveScrollConfigChange(); };
             Check("ShiftHorizontalToggle").Click += delegate { ApplyLiveScrollConfigChange(); };
             Check("BypassCtrlZoomToggle").Click += delegate { ApplyLiveScrollConfigChange(); };
-            Check("PauseRemoteKvmToggle").Click += delegate { ApplyLiveScrollConfigChange(); };
             Check("ReverseHorizontalToggle").Click += delegate { ApplyLiveScrollConfigChange(); };
             Check("MinimizeToTrayToggle").Click += delegate { ApplyLiveScrollConfigChange(); };
             Combo("ScrollInjectionModePicker").SelectionChanged += delegate { if (!syncingScrollUi) ApplyLiveScrollConfigChange(); };
@@ -3902,7 +3901,6 @@ namespace NagaDesk
                 Check("ReverseVerticalToggle").IsChecked = scrollConfig.ReverseVertical;
                 Check("ShiftHorizontalToggle").IsChecked = scrollConfig.ShiftVerticalToHorizontal;
                 Check("BypassCtrlZoomToggle").IsChecked = scrollConfig.BypassWhenCtrlHeld;
-                Check("PauseRemoteKvmToggle").IsChecked = scrollConfig.PauseWhenRemoteKvmActive;
                 Check("ReverseHorizontalToggle").IsChecked = scrollConfig.ReverseHorizontal;
 
                 double hMult = Math.Max(0.25, Math.Min(6.0, scrollConfig.HorizontalMultiplier));
@@ -3979,7 +3977,6 @@ namespace NagaDesk
             scrollConfig.ReverseVertical = Check("ReverseVerticalToggle").IsChecked == true;
             scrollConfig.ShiftVerticalToHorizontal = Check("ShiftHorizontalToggle").IsChecked == true;
             scrollConfig.BypassWhenCtrlHeld = Check("BypassCtrlZoomToggle").IsChecked == true;
-            scrollConfig.PauseWhenRemoteKvmActive = Check("PauseRemoteKvmToggle").IsChecked == true;
             scrollConfig.ReverseHorizontal = Check("ReverseHorizontalToggle").IsChecked == true;
             scrollConfig.HorizontalMultiplier = Math.Round(Find<Slider>("HorizontalMultSlider").Value, 2);
             scrollConfig.ExcludedProcesses = (Find<TextBox>("ExcludedProcessesBox").Text ?? "").Trim();
@@ -4130,9 +4127,7 @@ namespace NagaDesk
                 pillText.Foreground = AmberInk;
                 stateLabel = "Bypassed (" + snap.ExcludedProcess + ")";
             }
-            else if (stateLabel.StartsWith("Paused", StringComparison.OrdinalIgnoreCase)
-                || stateLabel.IndexOf("Remote", StringComparison.OrdinalIgnoreCase) >= 0
-                || stateLabel.StartsWith("Pass-through", StringComparison.OrdinalIgnoreCase)
+            else if (stateLabel.StartsWith("Pass-through", StringComparison.OrdinalIgnoreCase)
                 || stateLabel.IndexOf("fallback", StringComparison.OrdinalIgnoreCase) >= 0
                 || !String.IsNullOrEmpty(scrollHost.LastError))
             {
