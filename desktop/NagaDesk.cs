@@ -540,6 +540,8 @@ namespace NagaDesk
                 try { stopActivateWait.Dispose(); }
                 catch (Exception) { }
                 EmergencyCleanup();
+                if (!smoke)
+                    Program.WriteDiagLog("EmergencyCleanup complete.");
                 AppDomain.CurrentDomain.ProcessExit -= processExitHandler;
                 if (trayHelper != null)
                 {
@@ -3588,11 +3590,12 @@ namespace NagaDesk
                 string preset = Combo("ScrollPresetPicker").SelectedItem as string;
                 if (String.IsNullOrEmpty(preset))
                     return;
-                bool keepEnabled = scrollConfig.Enabled;
-                bool keepTray = scrollConfig.MinimizeToTray;
+                ScrollConfig previous = scrollConfig;
                 scrollConfig = ScrollConfig.CreatePreset(preset);
-                scrollConfig.Enabled = keepEnabled;
-                scrollConfig.MinimizeToTray = keepTray;
+                scrollConfig.Enabled = previous.Enabled;
+                scrollConfig.MinimizeToTray = previous.MinimizeToTray;
+                scrollConfig.PauseWhenRemoteKvmActive = previous.PauseWhenRemoteKvmActive;
+                scrollConfig.InjectionMode = previous.InjectionMode;
                 scrollConfig.Normalize();
                 SyncScrollConfigToUi();
                 scrollHost.UpdateConfig(scrollConfig.Clone());
@@ -3703,7 +3706,6 @@ namespace NagaDesk
             Check("PauseRemoteKvmToggle").Click += delegate { ApplyLiveScrollConfigChange(); };
             Check("ReverseHorizontalToggle").Click += delegate { ApplyLiveScrollConfigChange(); };
             Check("MinimizeToTrayToggle").Click += delegate { ApplyLiveScrollConfigChange(); };
-            Combo("ScrollInjectionModePicker").SelectionChanged += delegate { if (!syncingScrollUi) ApplyLiveScrollConfigChange(); };
 
             string[] liveTextBoxes = {
                 "RampStartTickBox", "RampEveryTicksBox", "RampStepLinesBox", "MaxLinesPerTickBox",
@@ -3911,20 +3913,6 @@ namespace NagaDesk
 
                 Find<TextBox>("ExcludedProcessesBox").Text = scrollConfig.ExcludedProcesses ?? "";
                 Check("MinimizeToTrayToggle").IsChecked = scrollConfig.MinimizeToTray;
-
-                string injectionMode = String.IsNullOrEmpty(scrollConfig.InjectionMode) ? "auto" : scrollConfig.InjectionMode.Trim();
-                ComboBox injectionPicker = Combo("ScrollInjectionModePicker");
-                injectionPicker.SelectedIndex = 0;
-                for (int i = 0; i < injectionPicker.Items.Count; i++)
-                {
-                    var injectionItem = injectionPicker.Items[i] as ComboBoxItem;
-                    if (injectionItem != null && injectionItem.Tag != null
-                        && String.Equals((string)injectionItem.Tag, injectionMode, StringComparison.OrdinalIgnoreCase))
-                    {
-                        injectionPicker.SelectedIndex = i;
-                        break;
-                    }
-                }
             }
             finally
             {
@@ -3984,8 +3972,7 @@ namespace NagaDesk
             scrollConfig.HorizontalMultiplier = Math.Round(Find<Slider>("HorizontalMultSlider").Value, 2);
             scrollConfig.ExcludedProcesses = (Find<TextBox>("ExcludedProcessesBox").Text ?? "").Trim();
             scrollConfig.MinimizeToTray = Check("MinimizeToTrayToggle").IsChecked == true;
-            string injectionMode = Tag("ScrollInjectionModePicker");
-            scrollConfig.InjectionMode = String.IsNullOrEmpty(injectionMode) ? "auto" : injectionMode.Trim();
+            scrollConfig.InjectionMode = ScrollConfig.DefaultInjectionMode;
         }
 
         private void ApplyLiveScrollConfigChange()
@@ -4133,7 +4120,6 @@ namespace NagaDesk
             else if (stateLabel.StartsWith("Paused", StringComparison.OrdinalIgnoreCase)
                 || stateLabel.IndexOf("Remote", StringComparison.OrdinalIgnoreCase) >= 0
                 || stateLabel.StartsWith("Pass-through", StringComparison.OrdinalIgnoreCase)
-                || stateLabel.IndexOf("fallback", StringComparison.OrdinalIgnoreCase) >= 0
                 || !String.IsNullOrEmpty(scrollHost.LastError))
             {
                 pill.Background = AmberBg;

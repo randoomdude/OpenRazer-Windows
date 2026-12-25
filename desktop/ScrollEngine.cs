@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -49,6 +50,8 @@ namespace NagaDesk
         public bool PauseWhenRemoteKvmActive { get; set; }
         public string ExcludedProcesses { get; set; }
         public bool MinimizeToTray { get; set; }
+        // Retained for schema v1 settings written by older builds.
+        public const string DefaultInjectionMode = "postmessage";
         public string InjectionMode { get; set; }
 
         public ScrollConfig()
@@ -69,7 +72,7 @@ namespace NagaDesk
             ActiveInFreeSpin = false;
             ActiveWhenModeUnknown = AutoSetWindowsLinesToOne = BypassWhenCtrlHeld = PauseWhenRemoteKvmActive = true;
             MinimizeToTray = false;
-            InjectionMode = "auto";
+            InjectionMode = DefaultInjectionMode;
             ExcludedProcesses = "";
         }
 
@@ -131,9 +134,7 @@ namespace NagaDesk
             SchemaVersion = 1;
             if (String.IsNullOrWhiteSpace(PresetName)) PresetName = "Precision Staged";
             ExcludedProcesses = ExcludedProcesses ?? "";
-            InjectionMode = (InjectionMode ?? "").Trim().ToLowerInvariant();
-            if (InjectionMode != "sendinput" && InjectionMode != "postmessage")
-                InjectionMode = "auto";
+            InjectionMode = DefaultInjectionMode;
             AntiBounceMs = Math.Max(0, Math.Min(150, AntiBounceMs));
             ResetTimeoutMs = Math.Max(50, Math.Min(5000, ResetTimeoutMs));
             RampStartTick = Math.Max(1, RampStartTick);
@@ -246,7 +247,6 @@ namespace NagaDesk
                 if (TryGetBool(dict, "BypassWhenCtrlHeld", out b)) c.BypassWhenCtrlHeld = b;
                 if (TryGetBool(dict, "PauseWhenRemoteKvmActive", out b)) c.PauseWhenRemoteKvmActive = b;
                 if (dict.TryGetValue("ExcludedProcesses", out strObj) && strObj is string) c.ExcludedProcesses = (string)strObj;
-                if (dict.TryGetValue("InjectionMode", out strObj) && strObj is string) c.InjectionMode = (string)strObj;
                 if (TryGetBool(dict, "MinimizeToTray", out b)) c.MinimizeToTray = b;
                 c.Normalize();
                 return c;
@@ -433,7 +433,7 @@ namespace NagaDesk
                 return Result(rawDelta, 0, false, false, "Bypass (Ctrl Zoom)", "", 0, windowsLines);
             }
             if (shiftHeld && config.ShiftVerticalToHorizontal)
-                return Horizontal(rawDelta, config, windowsLines);
+                return Horizontal(-rawDelta, config, windowsLines);
 
             double gap = nowMs - lastTime;
             if (direction != 0 && direction != dir && gap >= 0 && gap < config.AntiBounceMs)
@@ -629,6 +629,28 @@ namespace NagaDesk
 
     public sealed class ScrollHookHost : IDisposable
     {
+        private const uint GA_PARENT = 1;
+        private const uint GA_ROOT = 2;
+        private const int MaxAncestorDepth = 16;
+
+        private static readonly HashSet<string> UwpShellHostClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "ApplicationFrameWindow",
+            "ApplicationFrameInputSinkWindow",
+            "Windows.UI.Core.CoreWindow",
+            "XamlExplorerHostIslandWindow",
+            "TopLevelWindowForOverflowXamlIsland"
+        };
+
+        private static readonly HashSet<string> XamlLeafClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "InputSiteWindowClass",
+            "Windows.UI.Input.InputSite.WindowClass",
+            "Microsoft.UI.Content.DesktopChildSiteBridge",
+            "Windows.UI.Composition.DesktopWindowContentBridge",
+            "Xaml_WindowedPopupClass"
+        };
+
         private sealed class Settings
         {
             internal readonly ScrollConfig Config;
@@ -653,30 +675,22 @@ namespace NagaDesk
             return name.ToLowerInvariant();
         }
 
-        private struct PendingInjection
-        {
-            internal int Delta;
-            internal bool Horizontal;
-        }
-
         private sealed class RunContext
         {
             internal readonly int Generation;
+            internal readonly string ClassName = "NagaDeskScroll" + Guid.NewGuid().ToString("N");
             internal volatile bool Stopped;
-            internal volatile bool SendInputStalled;
-            internal volatile uint ThreadId;
-            internal long InFlightSendStartTicks;
-            internal readonly ManualResetEvent Ready = new ManualResetEvent(false);
-            internal readonly AutoResetEvent InjectSignal = new AutoResetEvent(false);
-            internal readonly object InjectLock = new object();
-            internal readonly Queue<PendingInjection> InjectQueue = new Queue<PendingInjection>();
+            internal int ExitStarted;
+            internal volatile uint HookThreadId, MonitorThreadId;
+            internal volatile IntPtr MonitorHwnd;
+            internal ManualResetEvent HookReady = new ManualResetEvent(false);
+            internal ManualResetEvent MonitorReady = new ManualResetEvent(false);
+            internal Thread Hook, Monitor;
+            internal Exception HookStartupError, MonitorStartupError;
             internal readonly Dictionary<IntPtr, bool> Devices = new Dictionary<IntPtr, bool>();
             internal readonly RemoteKvmDetector KvmDetector = new RemoteKvmDetector();
+            internal readonly StringBuilder ClassNameBuffer = new StringBuilder(256);
             internal IntPtr Buffer;
-            internal Thread Worker;
-            internal volatile Thread Injector;
-            internal Exception StartupError;
-            internal volatile string SendInputError = "";
 
             internal RunContext(int generation) { Generation = generation; }
         }
@@ -684,10 +698,9 @@ namespace NagaDesk
         private readonly object lifecycle = new object();
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private readonly WinEventProc winEventProc;
-        private readonly string className = "NagaDeskScroll" + Guid.NewGuid().ToString("N");
         private int activeGeneration;
         private volatile RunContext active;
-        private RunContext stoppingWorker;
+        private RunContext stoppingContext;
         private volatile Settings settings;
         private volatile Action<ushort, short, long> observer;
         private volatile StagedScrollCalculator calculator = new StagedScrollCalculator();
@@ -713,15 +726,7 @@ namespace NagaDesk
         }
 
         public bool IsRunning { get { return running; } }
-        public string LastError
-        {
-            get
-            {
-                string error = lastError;
-                RunContext ctx = active;
-                return error.Length == 0 && ctx != null ? ctx.SendInputError : error;
-            }
-        }
+        public string LastError { get { return lastError; } }
 
         public void SetCurrentWheelMode(int mode)
         {
@@ -754,15 +759,13 @@ namespace NagaDesk
             lock (lifecycle)
             {
                 RunContext ctx = active;
+                bool refreshForeground = settings.Excluded.Count == 0 && replacement.Excluded.Count > 0;
                 settings = replacement;
-                if (ctx != null && replacement.Config.InjectionMode == "postmessage")
-                {
-                    lock (ctx.InjectLock) ctx.InjectQueue.Clear();
-                }
                 if (running && ctx != null && !ctx.Stopped)
                 {
-                    if (replacement.Config.InjectionMode != "postmessage" && ctx.Injector == null)
-                        StartInjector(ctx);
+                    IntPtr hwnd = ctx.MonitorHwnd;
+                    if (refreshForeground && hwnd != IntPtr.Zero)
+                        PostMessageW(hwnd, 0x8001, UIntPtr.Zero, UIntPtr.Zero);
                     SyncLines(replacement.Config.AutoSetWindowsLinesToOne);
                 }
             }
@@ -829,17 +832,15 @@ namespace NagaDesk
         {
             lock (lifecycle)
             {
-                if (active != null && running && !active.Stopped) return;
-                RunContext previous = active ?? stoppingWorker;
-                if (previous != null && previous.Worker != null && previous.Worker.IsAlive &&
-                    (previous.Worker == Thread.CurrentThread || !previous.Worker.Join(500)))
-                    throw new InvalidOperationException("Hook is still stopping.");
-                if (stoppingWorker != null)
+                if (running && active != null && !active.Stopped) return;
+                if (stoppingContext != null)
                 {
-                    stoppingWorker.Ready.Dispose();
-                    stoppingWorker = null;
+                    if (!JoinWorkers(stoppingContext))
+                        throw new InvalidOperationException("Hook is still stopping.");
+                    stoppingContext = null;
                 }
                 if (active != null) Stop();
+                if (stoppingContext != null) throw new InvalidOperationException("Hook is still stopping.");
 
                 RunContext ctx = new RunContext(Interlocked.Increment(ref activeGeneration));
                 active = ctx;
@@ -848,21 +849,53 @@ namespace NagaDesk
                 currentForegroundProcess = "";
                 ResetTelemetry();
 
-                if (settings.Config.InjectionMode != "postmessage") StartInjector(ctx);
-                ctx.Worker = new Thread(() => Run(ctx)) { IsBackground = true, Name = "NagaDeskScrollHook" };
-                ctx.Worker.Start();
-                if (!ctx.Ready.WaitOne(3000))
+                try
+                {
+                    ctx.Monitor = new Thread(() => RunMonitor(ctx)) { IsBackground = true, Name = "NagaDeskScrollMonitor" };
+                    ctx.Monitor.Start();
+                    if (!ctx.MonitorReady.WaitOne(3000))
+                        throw new TimeoutException("Scroll monitor startup timed out.");
+                    if (ctx.MonitorStartupError != null || ctx.MonitorHwnd == IntPtr.Zero || !IsCurrent(ctx))
+                        throw new InvalidOperationException("Scroll monitor startup failed.", ctx.MonitorStartupError);
+
+                    ctx.Hook = new Thread(() => RunHook(ctx)) { IsBackground = true, Name = "NagaDeskScrollHook" };
+                    ctx.Hook.Start();
+                    if (!ctx.HookReady.WaitOne(3000))
+                        throw new TimeoutException("Scroll hook startup timed out.");
+                    if (ctx.MonitorStartupError != null)
+                        throw new InvalidOperationException("Scroll monitor startup failed.", ctx.MonitorStartupError);
+                    if (ctx.HookStartupError != null || !running || !IsCurrent(ctx))
+                        throw new InvalidOperationException("Scroll hook startup failed.", ctx.HookStartupError);
+                    SyncLines(settings.Config.AutoSetWindowsLinesToOne);
+                }
+                catch
                 {
                     Stop();
-                    throw new TimeoutException("Scroll hook startup timed out.");
+                    throw;
                 }
-                if (ctx.StartupError != null || !running)
-                {
-                    Stop();
-                    throw new InvalidOperationException("Scroll hook startup failed.", ctx.StartupError);
-                }
-                SyncLines(settings.Config.AutoSetWindowsLinesToOne);
             }
+        }
+
+        private static void PostQuit(uint threadId)
+        {
+            if (threadId != 0) PostThreadMessageW(threadId, 0x12, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        private static bool JoinWorker(Thread thread, ref ManualResetEvent ready)
+        {
+            if (thread != null && thread.IsAlive && (thread == Thread.CurrentThread || !thread.Join(500)))
+                return false;
+            if (ready != null) ready.Dispose();
+            ready = null;
+            return true;
+        }
+
+        private bool JoinWorkers(RunContext ctx)
+        {
+            bool hookDone = JoinWorker(ctx.Hook, ref ctx.HookReady);
+            bool monitorDone = JoinWorker(ctx.Monitor, ref ctx.MonitorReady);
+            if (!monitorDone) Interlocked.Exchange(ref rawInputOwned, 0);
+            return hookDone && monitorDone;
         }
 
         public void Stop()
@@ -870,140 +903,120 @@ namespace NagaDesk
             lock (lifecycle)
             {
                 RunContext ctx = active;
+                Interlocked.Increment(ref activeGeneration);
                 active = null;
                 running = false;
-                Interlocked.Increment(ref activeGeneration);
-                string stopError = null;
                 if (ctx != null)
                 {
                     ctx.Stopped = true;
-                    try { ctx.InjectSignal.Set(); }
-                    catch (ObjectDisposedException) { }
-                    uint id = ctx.ThreadId;
-                    if (id != 0) PostThreadMessageW(id, 0x12, IntPtr.Zero, IntPtr.Zero);
-                    if (ctx.Worker == null || (ctx.Worker != Thread.CurrentThread && ctx.Worker.Join(500)))
-                        ctx.Ready.Dispose();
-                    else
+                    PostQuit(ctx.HookThreadId);
+                    PostQuit(ctx.MonitorThreadId);
+                    if (!JoinWorkers(ctx))
                     {
-                        stoppingWorker = ctx;
-                        Interlocked.Exchange(ref rawInputOwned, 0);
-                        stopError = "Scroll hook worker did not exit within 500 ms.";
+                        stoppingContext = ctx;
+                        lastError = "Scroll hook or monitor did not exit within 500 ms.";
                     }
-
-                    Thread injector = ctx.Injector;
-                    if (injector != null && !injector.Join(300))
-                        stopError = "Previous SendInput thread wedged in Windows; abandoned cleanly.";
-                    if (injector == null || !injector.IsAlive)
-                        ctx.InjectSignal.Dispose();
                 }
                 if (overridden) SyncLines(false);
-                if (stopError != null)
-                    lastError = stopError;
             }
         }
 
-        private void StartInjector(RunContext ctx)
-        {
-            Thread thread = new Thread(() => RunInjector(ctx)) {
-                IsBackground = true, Name = "NagaDeskScrollInjector"
-            };
-            thread.Start();
-            ctx.Injector = thread;
-        }
+        public void Dispose() { Stop(); }
 
         private bool IsCurrent(RunContext ctx)
         {
             return !ctx.Stopped && Volatile.Read(ref activeGeneration) == ctx.Generation;
         }
 
-        private void RunInjector(RunContext ctx)
+        private void HandleUnexpectedExit(RunContext ctx, uint peerId)
         {
-            while (IsCurrent(ctx) && !ctx.SendInputStalled)
-            {
-                ctx.InjectSignal.WaitOne(250);
-                while (IsCurrent(ctx) && !ctx.SendInputStalled)
-                {
-                    PendingInjection item;
-                    lock (ctx.InjectLock)
-                    {
-                        if (ctx.InjectQueue.Count == 0) break;
-                        item = ctx.InjectQueue.Dequeue();
-                    }
-                    if (!IsCurrent(ctx) || ctx.SendInputStalled || settings.Config.InjectionMode == "postmessage")
-                        break;
-
-                    INPUT input = new INPUT();
-                    input.mouse.flags = item.Horizontal ? 0x1000u : 0x0800u;
-                    input.mouse.mouseData = unchecked((uint)item.Delta);
-                    input.mouse.extra = Tag;
-                    uint sent;
-                    Interlocked.Exchange(ref ctx.InFlightSendStartTicks, Stopwatch.GetTimestamp());
-                    try { sent = SendInput(1, ref input, InputSize); }
-                    finally { Interlocked.Exchange(ref ctx.InFlightSendStartTicks, 0); }
-                    if (sent != 1)
-                    {
-                        ctx.SendInputError = "SendInput failed (Win32 error " +
-                            Marshal.GetLastWin32Error().ToString(CultureInfo.InvariantCulture) + ").";
-                    }
-                }
-            }
+            // Neither worker can wait on lifecycle while Start or Stop is waiting for it.
+            if (ctx.Stopped || Interlocked.Exchange(ref ctx.ExitStarted, 1) != 0) return;
+            ctx.Stopped = true;
+            running = false;
+            PostQuit(peerId);
+            ThreadPool.QueueUserWorkItem(delegate {
+                lock (lifecycle) { if (active == ctx && overridden) SyncLines(false); }
+            });
         }
 
-        public void Dispose() { Stop(); }
-
-        private void Run(RunContext ctx)
+        private void RunHook(RunContext ctx)
         {
-            IntPtr module = GetModuleHandleW(null);
-            IntPtr window = IntPtr.Zero, hook = IntPtr.Zero, winEvent = IntPtr.Zero;
-            bool registered = false, input = false;
-            WindowProc windowProc = (hwnd, msg, wp, lp) => OnWindow(ctx, hwnd, msg, wp, lp);
+            IntPtr hook = IntPtr.Zero;
             HookProc hookProc = (code, wp, lp) => OnMouse(ctx, code, wp, lp);
             try
             {
-                ctx.ThreadId = GetCurrentThreadId();
+                ctx.HookThreadId = GetCurrentThreadId();
                 if (!IsCurrent(ctx)) return;
-                WNDCLASS wc = new WNDCLASS { proc = windowProc, instance = module, name = className };
-                registered = RegisterClassW(ref wc) != 0;
-                if (!registered) throw new Win32Exception();
-                window = CreateWindowExW(0, className, "", 0, 0, 0, 0, 0, new IntPtr(-3),
-                    IntPtr.Zero, module, IntPtr.Zero);
-                if (window == IntPtr.Zero) throw new Win32Exception();
-                ctx.Buffer = Marshal.AllocHGlobal(128);
-                input = RegisterMouse(0x100 | 0x2000, window);
-                if (!input) throw new Win32Exception();
-                Interlocked.Exchange(ref rawInputOwned, 1);
-                UpdateForegroundProcess(GetForegroundWindow());
-                winEvent = SetWinEventHook(0x0003, 0x0003, IntPtr.Zero, winEventProc, 0, 0, 0);
+                IntPtr module = GetModuleHandleW(null);
                 hook = SetWindowsHookExW(14, hookProc, module, 0);
                 if (hook == IntPtr.Zero) throw new Win32Exception();
                 if (!IsCurrent(ctx)) return;
                 running = true;
-                ctx.Ready.Set();
+                ctx.HookReady.Set();
                 MSG message;
                 while (IsCurrent(ctx) && GetMessageW(out message, IntPtr.Zero, 0, 0) > 0)
                     DispatchMessageW(ref message);
             }
-            catch (Exception e) { ctx.StartupError = e; }
+            catch (Exception e) { ctx.HookStartupError = e; }
             finally
             {
                 running = false;
-                ctx.KvmDetector.Reset();
+                HandleUnexpectedExit(ctx, ctx.MonitorThreadId);
                 if (hook != IntPtr.Zero) UnhookWindowsHookEx(hook);
+                GC.KeepAlive(hookProc);
+                ctx.HookThreadId = 0;
+                ctx.HookReady.Set();
+            }
+        }
+
+        private void RunMonitor(RunContext ctx)
+        {
+            IntPtr module = GetModuleHandleW(null);
+            IntPtr window = IntPtr.Zero, winEvent = IntPtr.Zero;
+            bool registered = false, input = false;
+            WindowProc windowProc = (hwnd, msg, wp, lp) => OnWindow(ctx, hwnd, msg, wp, lp);
+            try
+            {
+                ctx.MonitorThreadId = GetCurrentThreadId();
+                if (!IsCurrent(ctx)) return;
+                WNDCLASS wc = new WNDCLASS { proc = windowProc, instance = module, name = ctx.ClassName };
+                registered = RegisterClassW(ref wc) != 0;
+                if (!registered) throw new Win32Exception();
+                window = CreateWindowExW(0, ctx.ClassName, "", 0, 0, 0, 0, 0, new IntPtr(-3),
+                    IntPtr.Zero, module, IntPtr.Zero);
+                if (window == IntPtr.Zero) throw new Win32Exception();
+                ctx.MonitorHwnd = window;
+                ctx.Buffer = Marshal.AllocHGlobal(128);
+                if (!IsCurrent(ctx)) return;
+                input = RegisterMouse(0x100 | 0x2000, window);
+                if (!input) throw new Win32Exception();
+                Interlocked.Exchange(ref rawInputOwned, 1);
+                if (!IsCurrent(ctx)) return;
+                UpdateForegroundProcess(GetForegroundWindow());
+                winEvent = SetWinEventHook(0x0003, 0x0003, IntPtr.Zero, winEventProc, 0, 0, 0);
+                if (winEvent == IntPtr.Zero) throw new Win32Exception();
+                ctx.MonitorReady.Set();
+                MSG message;
+                while (IsCurrent(ctx) && GetMessageW(out message, IntPtr.Zero, 0, 0) > 0)
+                    DispatchMessageW(ref message);
+            }
+            catch (Exception e) { ctx.MonitorStartupError = e; }
+            finally
+            {
+                ctx.MonitorHwnd = IntPtr.Zero;
+                HandleUnexpectedExit(ctx, ctx.HookThreadId);
                 if (winEvent != IntPtr.Zero) UnhookWinEvent(winEvent);
                 if (input && Interlocked.CompareExchange(ref rawInputOwned, 0, 1) == 1)
                     RegisterMouse(1, IntPtr.Zero);
                 if (window != IntPtr.Zero) DestroyWindow(window);
-                if (registered) UnregisterClassW(className, module);
-                GC.KeepAlive(hookProc);
+                if (registered) UnregisterClassW(ctx.ClassName, module);
                 GC.KeepAlive(windowProc);
                 if (ctx.Buffer != IntPtr.Zero) Marshal.FreeHGlobal(ctx.Buffer);
                 ctx.Buffer = IntPtr.Zero;
-                ctx.ThreadId = 0;
-                ctx.Ready.Set();
-                if (!ctx.Stopped)
-                    ThreadPool.QueueUserWorkItem(delegate {
-                        lock (lifecycle) { if (active == ctx && !running && overridden) SyncLines(false); }
-                    });
+                ctx.KvmDetector.Reset();
+                ctx.MonitorThreadId = 0;
+                ctx.MonitorReady.Set();
             }
         }
 
@@ -1017,6 +1030,11 @@ namespace NagaDesk
         {
             try
             {
+                if (IsCurrent(ctx) && msg == 0x8001)
+                {
+                    UpdateForegroundProcess(GetForegroundWindow());
+                    return IntPtr.Zero;
+                }
                 if (IsCurrent(ctx) && msg == 0xFE) ctx.Devices.Remove(lp);
                 if (IsCurrent(ctx) && msg == 0xFF && ctx.Buffer != IntPtr.Zero) ReadMouse(ctx, lp);
             }
@@ -1088,6 +1106,11 @@ namespace NagaDesk
 
         private void UpdateForegroundProcess(IntPtr hwnd)
         {
+            if (settings.Excluded.Count == 0)
+            {
+                currentForegroundProcess = "";
+                return;
+            }
             string resolved = "";
             uint pid;
             if (hwnd != IntPtr.Zero && GetWindowThreadProcessId(hwnd, out pid) != 0)
@@ -1118,7 +1141,7 @@ namespace NagaDesk
                 try
                 {
                     MSLLHOOKSTRUCT data = (MSLLHOOKSTRUCT)Marshal.PtrToStructure(lp, typeof(MSLLHOOKSTRUCT));
-                    if ((data.flags & 3) == 0 && data.extra != Tag &&
+                    if ((data.flags & 3) == 0 &&
                         HandleWheel(ctx, unchecked((short)(data.mouseData >> 16)), wp.ToInt32() == 0x20E, data.x, data.y))
                         return new IntPtr(1);
                 }
@@ -1143,22 +1166,6 @@ namespace NagaDesk
             if (pause == null && remoteKvm) pause = "Paused (Remote / MWB)";
             bool ctrl = (GetAsyncKeyState(0x11) & 0x8000) != 0;
             bool shift = (GetAsyncKeyState(0x10) & 0x8000) != 0;
-            if (ctx.Injector != null && !ctx.SendInputStalled)
-            {
-                long started = Interlocked.Read(ref ctx.InFlightSendStartTicks);
-                bool timedOut = started != 0 &&
-                    (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency > 750.0;
-                lock (ctx.InjectLock)
-                {
-                    bool queueBackedUp = ctx.InjectQueue.Count >= 16;
-                    if (timedOut || queueBackedUp)
-                    {
-                        ctx.SendInputStalled = true;
-                        ctx.InjectQueue.Clear();
-                        lastError = "Windows SendInput stalled — switched to fallback (sign out/reboot to clear Windows lock).";
-                    }
-                }
-            }
             if (pause == null && horizontal && ctrl && c.BypassWhenCtrlHeld) pause = "Bypass (Ctrl Zoom)";
             if (pause != null)
             {
@@ -1169,75 +1176,110 @@ namespace NagaDesk
                 };
                 return false;
             }
+            IntPtr hwnd = WindowFromPhysicalPoint(new POINT { x = cursorX, y = cursorY });
+            if (IsUwpOrShellSurface(hwnd, ctx.ClassNameBuffer))
+            {
+                calc.ClearStreak();
+                snapshot = new ScrollTelemetrySnapshot {
+                    StateText = "Pass-through (UWP / Shell)", LastRawDelta = delta, LastWasHorizontal = horizontal,
+                    ExcludedProcess = "", SessionLines = snapshot.SessionLines
+                };
+                return false;
+            }
             ScrollDecision d = horizontal ? calc.ProcessHorizontal(delta, c) :
                 calc.ProcessVertical(delta, clock.Elapsed.TotalMilliseconds, c, windowsLines, ctrl,
                     shift);
             if (d.SuppressOriginal && d.InjectDelta != 0)
             {
-                bool delivered = false;
-                if (IsCurrent(ctx))
-                {
-                    if (c.InjectionMode == "postmessage" ||
-                        (c.InjectionMode == "auto" && (ctx.SendInputStalled || ctx.Injector == null)))
-                    {
-                        int keyState = (shift ? 0x04 : 0) | (ctrl ? 0x08 : 0);
-                        if ((GetAsyncKeyState(0x01) & 0x8000) != 0) keyState |= 0x01;
-                        if ((GetAsyncKeyState(0x02) & 0x8000) != 0) keyState |= 0x02;
-                        if ((GetAsyncKeyState(0x04) & 0x8000) != 0) keyState |= 0x10;
-                        delivered = TryPostWheelMessage(cursorX, cursorY, d.InjectDelta, d.InjectHorizontal, keyState);
-                        if (delivered)
-                            d.Snapshot.StateText = ctx.SendInputStalled ? "Active (PostMessage fallback)" : "Active (PostMessage)";
-                    }
-                    else if (c.InjectionMode == "sendinput" && ctx.SendInputStalled)
-                        d.Snapshot.StateText = "Pass-through (SendInput stalled)";
-                    else if (ctx.Injector != null && settings.Config.InjectionMode != "postmessage")
-                    {
-                        lock (ctx.InjectLock)
-                        {
-                            if (ctx.InjectQueue.Count >= 64) ctx.InjectQueue.Dequeue();
-                            ctx.InjectQueue.Enqueue(new PendingInjection { Delta = d.InjectDelta, Horizontal = d.InjectHorizontal });
-                        }
-                        try { delivered = ctx.InjectSignal.Set(); }
-                        catch (ObjectDisposedException) { }
-                    }
-                }
-                if (!delivered)
+                int keyState = (shift ? 0x04 : 0) | (ctrl ? 0x08 : 0);
+                if ((GetAsyncKeyState(0x01) & 0x8000) != 0) keyState |= 0x01;
+                if ((GetAsyncKeyState(0x02) & 0x8000) != 0) keyState |= 0x02;
+                if ((GetAsyncKeyState(0x04) & 0x8000) != 0) keyState |= 0x10;
+                if ((GetAsyncKeyState(0x05) & 0x8000) != 0) keyState |= 0x20;
+                if ((GetAsyncKeyState(0x06) & 0x8000) != 0) keyState |= 0x40;
+                bool delivered = IsCurrent(ctx) &&
+                    TryPostWheelTo(hwnd, cursorX, cursorY, d.InjectDelta, d.InjectHorizontal, keyState);
+                if (delivered)
+                    d.Snapshot.StateText = "Active (PostMessage)";
+                else
                 {
                     d.SuppressOriginal = false;
                     d.Snapshot.LastInjectedDelta = 0;
+                    d.Snapshot.StateText = "Pass-through (PostMessage denied)";
+                    d.Snapshot.StreakTicks = 0;
+                    if (calc == calculator) calc.ClearStreak();
                 }
             }
             if (calc == calculator) snapshot = d.Snapshot;
             return d.SuppressOriginal;
         }
 
-        private static bool TryPostWheelMessage(int x, int y, int delta, bool horizontal, int keyState)
+        internal static uint PackWheelWParam(int delta, int keyState)
         {
-            IntPtr hwnd = WindowFromPoint(new POINT { x = x, y = y });
+            return unchecked(((uint)(ushort)(short)delta << 16) | (uint)(ushort)keyState);
+        }
+
+        internal static uint PackWheelLParam(int x, int y)
+        {
+            return unchecked(((uint)(ushort)(short)y << 16) | (uint)(ushort)(short)x);
+        }
+
+        internal static int ClampWheelDelta(int delta)
+        {
+            return Math.Max((int)Int16.MinValue, Math.Min((int)Int16.MaxValue, delta));
+        }
+
+        internal static bool TryPostWheelTo(IntPtr hwnd, int x, int y, int delta, bool horizontal, int keyState)
+        {
             if (hwnd == IntPtr.Zero) return false;
-            IntPtr wParam = new IntPtr(((delta & 0xFFFF) << 16) | (keyState & 0xFFFF));
-            IntPtr lParam = new IntPtr(((y & 0xFFFF) << 16) | (x & 0xFFFF));
+            UIntPtr wParam = new UIntPtr(PackWheelWParam(ClampWheelDelta(delta), keyState));
+            UIntPtr lParam = new UIntPtr(PackWheelLParam(x, y));
             return PostMessageW(hwnd, horizontal ? 0x020Eu : 0x020Au, wParam, lParam);
         }
 
-        private static readonly UIntPtr Tag = new UIntPtr(0x4E414741u);
-        internal static readonly int InputSize = Marshal.SizeOf(typeof(INPUT));
+        private static string GetWindowClassName(IntPtr hwnd, StringBuilder buffer)
+        {
+            if (hwnd == IntPtr.Zero) return "";
+            buffer.Length = 0;
+            int length = GetClassNameW(hwnd, buffer, buffer.Capacity);
+            return length > 0 ? buffer.ToString(0, length) : "";
+        }
+
+        internal static bool IsUwpOrShellWindowClass(string className, bool directlyHovered)
+        {
+            if (String.IsNullOrEmpty(className)) return false;
+            if (UwpShellHostClasses.Contains(className)) return true;
+            return directlyHovered && XamlLeafClasses.Contains(className);
+        }
+
+        internal static bool IsUwpOrShellSurface(IntPtr hwnd)
+        {
+            return IsUwpOrShellSurface(hwnd, new StringBuilder(256));
+        }
+
+        private static bool IsUwpOrShellSurface(IntPtr hwnd, StringBuilder buffer)
+        {
+            if (hwnd == IntPtr.Zero) return false;
+            if (IsUwpOrShellWindowClass(GetWindowClassName(hwnd, buffer), true)) return true;
+
+            IntPtr root = GetAncestor(hwnd, GA_ROOT);
+            IntPtr current = hwnd;
+            for (int depth = 0; depth < MaxAncestorDepth; depth++)
+            {
+                if (current == root) break;
+                IntPtr parent = GetAncestor(current, GA_PARENT);
+                if (parent == IntPtr.Zero || parent == current) break;
+                if (IsUwpOrShellWindowClass(GetWindowClassName(parent, buffer), false)) return true;
+                current = parent;
+            }
+            return false;
+        }
+
         private delegate IntPtr HookProc(int code, IntPtr wp, IntPtr lp);
         private delegate IntPtr WindowProc(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
         private delegate void WinEventProc(IntPtr winEventHook, uint eventType, IntPtr hwnd,
             int objectId, int childId, uint eventThread, uint eventTime);
 
-        // MOUSEINPUT is the largest INPUT union member. Natural pointer alignment
-        // places it at offset 8 on x64 and offset 4 on x86.
-        [StructLayout(LayoutKind.Sequential)]
-        private struct INPUT { public uint type; public MOUSEINPUT mouse; }
-        [StructLayout(LayoutKind.Sequential)]
-        private struct MOUSEINPUT
-        {
-            public int x, y;
-            public uint mouseData, flags, time;
-            public UIntPtr extra;
-        }
         [StructLayout(LayoutKind.Sequential)]
         private struct POINT
         {
@@ -1318,7 +1360,11 @@ namespace NagaDesk
         [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
         private static extern bool PostThreadMessageW(uint thread, uint msg, IntPtr wp, IntPtr lp);
         [DllImport("user32.dll", ExactSpelling = true)]
-        private static extern IntPtr WindowFromPoint(POINT pt);
+        private static extern IntPtr WindowFromPhysicalPoint(POINT pt);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+        private static extern int GetClassNameW(IntPtr hwnd, StringBuilder className, int maxCount);
+        [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+        private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
         [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
         private static extern bool GetCursorPos(out POINT pt);
         [DllImport("user32.dll", ExactSpelling = true)]
@@ -1326,7 +1372,7 @@ namespace NagaDesk
         [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
         private static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFO lpmi);
         [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
-        private static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
+        private static extern bool PostMessageW(IntPtr hwnd, uint msg, UIntPtr wp, UIntPtr lp);
         [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
         private static extern bool RegisterRawInputDevices(ref RAWINPUTDEVICE mouse, uint count, uint size);
         [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
@@ -1350,8 +1396,6 @@ namespace NagaDesk
             WinEventProc proc, uint processId, uint threadId, uint flags);
         [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
         private static extern bool UnhookWinEvent(IntPtr hook);
-        [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
-        private static extern uint SendInput(uint count, ref INPUT input, int size);
     }
 
     public static class ScrollEngine
@@ -1361,25 +1405,85 @@ namespace NagaDesk
             if (!passed) throw new InvalidOperationException("Scroll self-test failed: " + description);
         }
 
+        private static void VerifyNoInputInjection()
+        {
+            HashSet<string> blocked = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+                "SendInput", "mouse_event", "keybd_event", "BlockInput"
+            };
+            const BindingFlags flags = BindingFlags.DeclaredOnly | BindingFlags.Static |
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            foreach (Type type in typeof(ScrollEngine).Assembly.GetTypes())
+            {
+                foreach (MethodInfo method in type.GetMethods(flags))
+                {
+                    Check(!blocked.Contains(method.Name), "prohibited method " + type.FullName + "." + method.Name);
+                    DllImportAttribute import = (DllImportAttribute)Attribute.GetCustomAttribute(method, typeof(DllImportAttribute));
+                    if (import != null)
+                        Check(!blocked.Contains(import.EntryPoint), "prohibited import " + import.EntryPoint);
+                }
+            }
+        }
+
         public static void VerifySelfTest()
         {
+            VerifyNoInputInjection();
             ScrollConfig injectionConfig = new ScrollConfig();
-            Check(injectionConfig.InjectionMode == "auto", "default injection mode");
-            foreach (string injectionMode in new[] { "auto", "sendinput", "postmessage" })
+            Check(injectionConfig.InjectionMode == "postmessage", "default injection mode");
+            foreach (string injectionMode in new[] { "auto", "AUTO", " auto ", "sendinput", "", " ", null, "bogus", "postmessage" })
             {
                 injectionConfig.InjectionMode = injectionMode;
                 injectionConfig.Normalize();
-                Check(injectionConfig.InjectionMode == injectionMode, "valid injection mode " + injectionMode);
+                Check(injectionConfig.InjectionMode == "postmessage" && injectionConfig.SchemaVersion == 1,
+                    "legacy injection mode " + injectionMode);
             }
-            foreach (string injectionMode in new[] { "bogus", "", " ", null })
+
+            uint wp = ScrollHookHost.PackWheelWParam(-120, 0x1007F);
+            uint lp = ScrollHookHost.PackWheelLParam(-1920, -1080);
+            Check(wp == 0xFF88007Fu && unchecked((short)(wp >> 16)) == -120, "GET_WHEEL_DELTA_WPARAM and key flags");
+            Check(lp == 0xFBC8F880u && unchecked((short)lp) == -1920 &&
+                unchecked((short)(lp >> 16)) == -1080, "GET_X_LPARAM and GET_Y_LPARAM");
+            Check(new UIntPtr(wp).ToUInt64() == 0xFF88007FUL && new UIntPtr(lp).ToUInt64() == 0xFBC8F880UL,
+                "wheel parameters zero-extend on x64");
+            Check(ScrollHookHost.ClampWheelDelta(40000) == 32767 && ScrollHookHost.ClampWheelDelta(-40000) == -32768 &&
+                ScrollHookHost.ClampWheelDelta(-120) == -120, "signed wheel delta bounds");
+            Check(!ScrollHookHost.TryPostWheelTo(IntPtr.Zero, 0, 0, 120, false, 0), "null wheel target");
+
+            foreach (string className in new[] {
+                "InputSiteWindowClass", "Windows.UI.Input.InputSite.WindowClass",
+                "Microsoft.UI.Content.DesktopChildSiteBridge", "Windows.UI.Composition.DesktopWindowContentBridge",
+                "Xaml_WindowedPopupClass" })
             {
-                injectionConfig.InjectionMode = injectionMode;
-                injectionConfig.Normalize();
-                Check(injectionConfig.InjectionMode == "auto", "invalid injection mode");
+                Check(ScrollHookHost.IsUwpOrShellWindowClass(className, true), "hovered XAML leaf " + className);
+                Check(!ScrollHookHost.IsUwpOrShellWindowClass(className, false), "XAML leaf ancestor " + className);
+                Check(ScrollHookHost.IsUwpOrShellWindowClass(className.ToLowerInvariant(), true),
+                    "case-insensitive XAML leaf " + className);
             }
-            injectionConfig.InjectionMode = " POSTMESSAGE ";
-            injectionConfig.Normalize();
-            Check(injectionConfig.InjectionMode == "postmessage", "case-insensitive injection mode");
+
+            foreach (string className in new[] {
+                "ApplicationFrameWindow", "ApplicationFrameInputSinkWindow", "Windows.UI.Core.CoreWindow",
+                "XamlExplorerHostIslandWindow", "TopLevelWindowForOverflowXamlIsland" })
+            {
+                Check(ScrollHookHost.IsUwpOrShellWindowClass(className, true), "hovered UWP or shell host " + className);
+                Check(ScrollHookHost.IsUwpOrShellWindowClass(className, false), "UWP or shell host ancestor " + className);
+                Check(ScrollHookHost.IsUwpOrShellWindowClass(className.ToLowerInvariant(), true) &&
+                    ScrollHookHost.IsUwpOrShellWindowClass(className.ToLowerInvariant(), false),
+                    "case-insensitive UWP or shell host " + className);
+            }
+
+            foreach (string className in new[] {
+                "CabinetWClass", "ShellTabWindowClass", "DirectUIHWND", "SysTreeView32", "SysListView32",
+                "DUIViewWndClassName", "CASCADIA_HOSTING_WINDOW_CLASS", "WinUIDesktopWin32WindowClass",
+                "Chrome_WidgetWin_1", "Chrome_WidgetWin_0", "Chrome_RenderWidgetHostHWND", "MozillaWindowClass",
+                "HwndWrapper[DefaultDomain;;00000000-0000-0000-0000-000000000000]", "Shell_TrayWnd",
+                "Shell_SecondaryTrayWnd", "Progman", "WorkerW", "#32770", "Notepad",
+                "WindowsForms10.Window.8.app.0.0", "OpenShellMenu.CStartHookWindow", null, "" })
+            {
+                Check(!ScrollHookHost.IsUwpOrShellWindowClass(className, true) &&
+                    !ScrollHookHost.IsUwpOrShellWindowClass(className, false),
+                    "classic, wrapper, or missing window class " + className);
+            }
+            Check(!ScrollHookHost.IsUwpOrShellSurface(IntPtr.Zero), "null UWP or shell window");
+
             ScrollConfig c = ScrollConfig.CreatePreset("Precision Staged");
             StagedScrollCalculator calc = new StagedScrollCalculator();
             for (int i = 1; i <= 100; i++)
@@ -1398,7 +1502,11 @@ namespace NagaDesk
             Check(!calc.ProcessVertical(120, 500, c, 1, true, false).SuppressOriginal, "Ctrl");
             c.ShiftVerticalToHorizontal = true;
             ScrollDecision shiftH = calc.ProcessVertical(120, 550, c, 1, false, true);
-            Check(shiftH.InjectHorizontal && shiftH.Snapshot.StreakTicks == 0, "Shift");
+            Check(shiftH.InjectHorizontal && shiftH.InjectDelta == -120 && shiftH.Snapshot.StreakTicks == 0, "Shift+Up left");
+            Check(calc.ProcessVertical(-120, 560, c, 1, false, true).InjectDelta == 120, "Shift+Down right");
+            c.ReverseHorizontal = true;
+            Check(calc.ProcessVertical(120, 570, c, 1, false, true).InjectDelta == 120, "reversed Shift+Up right");
+            c.ReverseHorizontal = false;
             c.ReverseVertical = true;
             Check(calc.ProcessVertical(120, 600, c, 1, false, false).InjectDelta == -120, "reverse");
             c.AntiBounceMs = 60;
@@ -1406,12 +1514,12 @@ namespace NagaDesk
             Check(bounce.SuppressOriginal && bounce.InjectDelta == 0 && bounce.Snapshot.StreakTicks == 1, "bounce");
             Check(!calc.ProcessHorizontal(120, c).SuppressOriginal, "horizontal pass-through");
             c.HorizontalMultiplier = 2;
-            Check(calc.ProcessHorizontal(120, c).InjectDelta == 240, "horizontal scale");
+            Check(calc.ProcessHorizontal(120, c).InjectDelta == 240, "horizontal tilt right");
+            Check(calc.ProcessHorizontal(-120, c).InjectDelta == -240, "horizontal tilt left");
             JavaScriptSerializer json = new JavaScriptSerializer();
             ScrollConfig copy = json.Deserialize<ScrollConfig>(json.Serialize(c));
             copy.Normalize();
             Check(json.Serialize(copy) == json.Serialize(c), "JSON");
-            Check(ScrollHookHost.InputSize == (IntPtr.Size == 8 ? 40 : 28), "INPUT layout");
 
             string label;
             Check(StagedScrollCalculator.EvaluateLinesForTick(23, 0, ScrollConfig.CreatePreset("Gentle Reading"),
@@ -1477,12 +1585,25 @@ namespace NagaDesk
             {
                 File.WriteAllText(tempCfg, "{\"SchemaVersion\":1,\"PresetName\":\"Precision Staged\"}");
                 ScrollConfig partial = ScrollConfig.Load(tempCfg);
-                Check(partial.InjectionMode == "auto", "partial JSON injection mode");
+                Check(partial.InjectionMode == "postmessage", "missing JSON injection mode");
                 Check(partial.PauseWhenRemoteKvmActive, "partial JSON PauseWhenRemoteKvmActive defaults true");
-                File.WriteAllText(tempCfg, "{\"SchemaVersion\":1,\"InjectionMode\":\"sendinput\",\"PauseWhenRemoteKvmActive\":false}");
-                ScrollConfig explicitCfg = ScrollConfig.Load(tempCfg);
-                Check(explicitCfg.InjectionMode == "sendinput", "JSON injection mode");
-                Check(!explicitCfg.PauseWhenRemoteKvmActive, "JSON PauseWhenRemoteKvmActive false");
+                foreach (string value in new[] { "\"auto\"", "\"AUTO\"", "\" auto \"", "\"sendinput\"", "\"\"", "\" \"",
+                    "null", "\"bogus\"", "42", "false", "{}", "[]" })
+                {
+                    File.WriteAllText(tempCfg, "{\"SchemaVersion\":1,\"InjectionMode\":" + value +
+                        ",\"PauseWhenRemoteKvmActive\":false}");
+                    ScrollConfig migrated = ScrollConfig.Load(tempCfg);
+                    Check(migrated.InjectionMode == "postmessage" && migrated.SchemaVersion == 1 &&
+                        !migrated.PauseWhenRemoteKvmActive, "JSON migration " + value);
+                }
+                injectionConfig.InjectionMode = "sendinput";
+                injectionConfig.PauseWhenRemoteKvmActive = false;
+                injectionConfig.Save(tempCfg);
+                Dictionary<string, object> saved = json.Deserialize<Dictionary<string, object>>(File.ReadAllText(tempCfg));
+                Check((string)saved["InjectionMode"] == "postmessage", "saved injection mode");
+                ScrollConfig reloaded = ScrollConfig.Load(tempCfg);
+                Check(reloaded.InjectionMode == "postmessage" && !reloaded.PauseWhenRemoteKvmActive &&
+                    reloaded.SchemaVersion == 1, "reloaded injection mode");
                 Check(partial.ResetTimeoutMs == 350 && partial.MaxLinesPerTick == 16.0 && partial.HorizontalMultiplier == 1.0,
                     "partial JSON keeps defaults");
             }
