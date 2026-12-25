@@ -451,12 +451,9 @@
                                             <TextBlock x:Name="HorizontalMultValue" Grid.Column="2" Text="1.00×" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12.5"/>
                                         </Grid>
 
-                                        <TextBlock Text="Scroll injection method" Style="{StaticResource Hint}" FontSize="12.5" Margin="0,0,0,4"/>
-                                        <ComboBox x:Name="ScrollInjectionModePicker" AutomationProperties.Name="Scroll injection method" Margin="0,0,0,10">
-                                            <ComboBoxItem Content="Auto (SendInput &#x2192; PostMessage fallback)" Tag="auto"/>
-                                            <ComboBoxItem Content="Direct PostMessage (immune to SendInput lock)" Tag="postmessage"/>
-                                            <ComboBoxItem Content="SendInput only (pass-through on stall)" Tag="sendinput"/>
-                                        </ComboBox>
+                                        <TextBlock x:Name="ScrollDeliveryNote"
+                                                   Text="Scroll delivery: Direct PostMessage (never calls Windows SendInput — safe with MPC-BE and mouse hooks)"
+                                                   Style="{StaticResource Hint}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10"/>
 
                                         <TextBlock Text="Exclude apps (comma-separated, e.g. photoshop, game)" Style="{StaticResource Hint}" FontSize="12.5" Margin="0,0,0,4"/>
                                         <TextBox x:Name="ExcludedProcessesBox" AutomationProperties.Name="Excluded process names" Height="34" Padding="7" Margin="0,0,0,12"/>
